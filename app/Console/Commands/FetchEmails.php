@@ -12,6 +12,8 @@ use App\Events\CustomerReplied;
 use App\Events\UserReplied;
 use App\Jobs\SendEmailReplyError;
 use App\Mailbox;
+use App\Misc\Fetch\BounceDetector;
+use App\Misc\Fetch\MessageIdResolver;
 use App\Misc\Mail;
 use App\Option;
 use App\SendLog;
@@ -460,6 +462,21 @@ class FetchEmails extends Command
         }
 
         return $bodies_query->get();
+    }
+
+    /** @var MessageIdResolver */
+    protected $message_ids;
+
+    /**
+     * Message-ID rules (extracted class).
+     */
+    public function messageIds()
+    {
+        if (!$this->message_ids) {
+            $this->message_ids = new MessageIdResolver();
+        }
+
+        return $this->message_ids;
     }
 
     /**
@@ -977,7 +994,7 @@ class FetchEmails extends Command
     // Get prefix as regex (for backward compatibility).
     public function formatMessageIdPrefix($prefix)
     {
-        return str_replace('FS_', '(?:FS_)?', $prefix);
+        return $this->messageIds()->formatPrefix($prefix);
     }
 
     /**
@@ -996,14 +1013,7 @@ class FetchEmails extends Command
      */
     public function getVerifiedThreadId($thread_id, $hash, $expected_hash = null)
     {
-        if (!empty($thread_id) && !empty($hash)
-            && strlen($hash) == 16
-            && \MailHelper::checkMessageIdHash($hash, $expected_hash ?? \MailHelper::getMessageIdHash($thread_id))
-        ) {
-            return $thread_id;
-        }
-
-        return '';
+        return $this->messageIds()->verifyThreadId($thread_id, $hash, $expected_hash);
     }
 
     /**
@@ -1265,40 +1275,7 @@ class FetchEmails extends Command
      */
     public function getPrevMessageIds($in_reply_to, $references, $html_body, $mailbox)
     {
-        $prev_message_ids = [];
-
-        if ($references && !is_array($references)) {
-            $references = array_filter(preg_split('/[, <>]/', $references));
-        }
-
-        if ($in_reply_to) {
-            $prev_message_ids[] = $in_reply_to;
-        }
-        // Find non-empty references
-        if ($references && is_array($references)) {
-            foreach ($references as $reference) {
-                if (!empty(trim($reference))) {
-                    $prev_message_ids[] = trim($reference);
-                }
-            }
-        }
-
-        // Some mail service providers change Message-ID of the outgoing email,
-        // so we are passing Message-ID in marker in body.
-        $marker_message_id = \MailHelper::fetchMessageMarkerValue($html_body);
-        if ($marker_message_id) {
-            $prev_message_ids[] = $marker_message_id;
-        }
-
-        // Add to prev messaged IDs auto-generated Message-IDs.
-        foreach ($prev_message_ids as $prev_message_id) {
-            $new_prev_message_id = \MailHelper::generateMessageId($prev_message_id, $mailbox->id.$prev_message_id);
-            if (!in_array($new_prev_message_id, $prev_message_ids)) {
-                $prev_message_ids[] = $new_prev_message_id;
-            }
-        }
-
-        return array_values(array_unique($prev_message_ids));
+        return $this->messageIds()->prevMessageIds($in_reply_to, $references, $html_body, $mailbox->id);
     }
 
     /**
@@ -1312,76 +1289,16 @@ class FetchEmails extends Command
      */
     public function detectBounce($message, $attachments, $message_header)
     {
-        $is_bounce = false;
-        $bounced_message_id = null;
-
-        if ($message->hasAttachments()) {
-            // Detect bounce by attachment.
-            // Check all attachments.
-            foreach ($attachments as $attachment) {
-                if (!empty(Attachment::$types[$attachment->getType()]) && Attachment::$types[$attachment->getType()] == Attachment::TYPE_MESSAGE
-                ) {
-                    if (
-                        // Checking the name will lead to mistakes if someone attaches a file with such name.
-                        // Dashes are converted to space.
-                        //in_array(strtoupper($attachment->getName()), ['RFC822', 'DELIVERY STATUS', 'DELIVERY STATUS NOTIFICATION', 'UNDELIVERED MESSAGE'])
-                        preg_match('/delivery-status/', strtolower($attachment->content_type))
-                        // 7.3.1 The Message/rfc822 (primary) subtype. A Content-Type of "message/rfc822" indicates that the body contains an encapsulated message, with the syntax of an RFC 822 message
-                        //|| $attachment->content_type == 'message/rfc822'
-                    ) {
-                        $is_bounce = true;
-
-                        $this->logInfo('Bounce detected by attachment content-type: '.$attachment->content_type);
-
-                        // Try to get Message-ID of the original email.
-                        if (!$bounced_message_id) {
-                            $bounced_message_id = \MailHelper::getHeader($attachment->getContent(), 'message_id');
-                        }
-                    }
-                }
+        $detector = new BounceDetector(
+            function ($text) {
+                $this->logInfo($text);
+            },
+            function ($list) {
+                return $this->formatEmailList($list);
             }
-        }
+        );
 
-        // Check Content-Type header.
-        if (!$is_bounce && $message_header) {
-            if (\MailHelper::detectBounceByHeaders($message_header)) {
-                $is_bounce = true;
-            }
-        }
-        // Check message's From field.
-        if (!$is_bounce) {
-            if ($message->getFrom()) {
-                $original_from = $this->formatEmailList($message->getFrom());
-                $original_from = $original_from[0];
-                $is_bounce = preg_match('/^mailer\-daemon@/i', $original_from);
-                if ($is_bounce) {
-                    $this->logInfo('Bounce detected by From header: '.$original_from);
-                }
-            }
-        }
-        // Check Return-Path header
-        if (!$is_bounce && preg_match("/^Return\-Path: <>/i", $message_header)) {
-            $this->logInfo('Bounce detected by Return-Path header.');
-            $is_bounce = true;
-        }
-
-        if ($is_bounce && !$bounced_message_id) {
-            foreach ($attachments as $attachment_msg) {
-                // message/rfc822: 7.3.1 The Message/rfc822 (primary) subtype.
-                // A Content-Type of "message/rfc822" indicates that the body contains an encapsulated message,
-                // with the syntax of an RFC 822 message.
-                //
-                // text/rfc822-headers: https://github.com/freescout-help-desk/freescout/issues/5583
-                if (in_array($attachment_msg->content_type, ['message/rfc822', 'text/rfc822-headers'])) {
-                    $bounced_message_id = \MailHelper::getHeader($attachment_msg->getContent(), 'message_id');
-                    if ($bounced_message_id) {
-                        break;
-                    }
-                }
-            }
-        }
-
-        return [$is_bounce, $bounced_message_id];
+        return $detector->detect($message, $attachments, $message_header);
     }
 
     /**
@@ -1391,9 +1308,7 @@ class FetchEmails extends Command
      */
     public function getThreadIdFromMessageId($prefix, $message_id)
     {
-        preg_match('/^'.$this->formatMessageIdPrefix($prefix)."\-(\d+)\-([a-z0-9]+)@/", $message_id, $m);
-
-        return $this->getVerifiedThreadId($m[1] ?? '', $m[2] ?? '');
+        return $this->messageIds()->threadIdFromMessageId($prefix, $message_id);
     }
 
     // Try to get "From:" from body.
