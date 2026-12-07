@@ -2432,6 +2432,14 @@ class Helper
             $hosts_to_check[] = $host_hex_to_ip;
         }
 
+        // Short or octal IPv4 forms (127.1, 127.0.1, 0177.0.0.1, 2130706433).
+        // gethostbyname() expands them on Linux but returns them unchanged on Windows,
+        // so they are normalized here to be checked on every platform.
+        $host_ipv4 = self::normalizeIpv4($host);
+        if ($host_ipv4 && !in_array($host_ipv4, $hosts_to_check)) {
+            $hosts_to_check[] = $host_ipv4;
+        }
+
         self::$last_request['ips'][$host] = [];
 
         // Check only if host name is passed in URL.
@@ -2546,6 +2554,55 @@ class Helper
         }
 
         return true;
+    }
+
+    /**
+     * Convert an IPv4 address written in any inet_aton() form
+     * (127.1, 127.0.1, 2130706433, 0177.0.0.1, 0x7f.0.0.1) into dotted quad.
+     *
+     * @return string Canonical IPv4 address or empty string if $host is not such an address.
+     */
+    public static function normalizeIpv4($host)
+    {
+        if (is_int($host)) {
+            $host = (string)$host;
+        }
+        if (!is_string($host) || !preg_match('/^(0x[0-9a-f]+|[0-9]+)(\.(0x[0-9a-f]+|[0-9]+)){0,3}$/i', $host)) {
+            return '';
+        }
+
+        $parts = explode('.', $host);
+        $numbers = [];
+        foreach ($parts as $part) {
+            if (stripos($part, '0x') === 0) {
+                $number = hexdec(substr($part, 2));
+            } elseif (strlen($part) > 1 && $part[0] === '0') {
+                if (!preg_match('/^[0-7]+$/', $part)) {
+                    return '';
+                }
+                $number = octdec($part);
+            } else {
+                $number = (float)$part;
+            }
+            $numbers[] = $number;
+        }
+
+        // The last part fills all the remaining bytes: 127.1 = 127.0.0.1.
+        $last = array_pop($numbers);
+        $last_max = [1 => 0xFFFFFFFF, 2 => 0xFFFFFF, 3 => 0xFFFF, 4 => 0xFF][count($parts)];
+        if ($last > $last_max) {
+            return '';
+        }
+
+        $ip = 0;
+        foreach ($numbers as $i => $number) {
+            if ($number > 255) {
+                return '';
+            }
+            $ip += (int)$number << (24 - 8 * $i);
+        }
+
+        return long2ip($ip + (int)$last);
     }
 
     public static function isValidIp($ip)

@@ -12,6 +12,9 @@ class SsrfProtectionTest extends TestCase
             '127.0.0.1' => '',
             '0x7f000001' => '',
             '127.0.1' => '',
+            '127.1' => '', // FP: short form, not expanded by gethostbyname() on Windows
+            '0x7f.1' => '', // FP: mixed hex short form
+            '10.1' => '', // FP: private network 10.0.0.1
             '2130706433' => '',
             '0177.0.0.1' => '',
             '127.000.000.001' => '',
@@ -48,6 +51,32 @@ class SsrfProtectionTest extends TestCase
         ];
         foreach ($test_hosts as $host => $result) {
             $this->assertEquals($result, \Helper::checkUrlHost('https://'.$host), $host);
+        }
+    }
+
+    /**
+     * FP EPL bug fix (Tugas 3 recommendation #2): IPv4 short forms are
+     * normalized on every platform, boundary values included.
+     */
+    public function testNormalizeIpv4(): void
+    {
+        $cases = [
+            '127.0.1'    => '127.0.0.1',
+            '127.1'      => '127.0.0.1',
+            '2130706433' => '127.0.0.1',
+            '0177.0.0.1' => '127.0.0.1',
+            '0x7f.1'     => '127.0.0.1',
+            '1.2.3.4'    => '1.2.3.4',
+            '4294967295' => '255.255.255.255', // max 32-bit value
+            '4294967296' => '',                // max + 1
+            '1.255.255'  => '1.255.0.255', // a.b.c: c fills the last 16 bits
+            '1.256.1'    => '',                // middle part > 255
+            '08.1.1.1'   => '',                // invalid octal
+            'example.org' => '',
+            '1.2.3.4.5'  => '',
+        ];
+        foreach ($cases as $host => $expected) {
+            $this->assertSame($expected, \Helper::normalizeIpv4($host), $host);
         }
     }
 }
