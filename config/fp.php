@@ -42,7 +42,7 @@ return [
             'Akun'       => ['login', 'password', 'kata sandi', 'akun', 'otp', 'verifikasi', 'diretas'],
             'Keluhan'    => ['kecewa', 'komplain', 'rusak', 'cacat', 'tidak sesuai', 'buruk'],
             'Garansi'    => ['garansi', 'servis', 'klaim'],
-            'Penjualan'  => ['harga', 'penawaran', 'grosir', 'diskon', 'promo', 'stok', 'reseller'],
+            'Penjualan'  => ['harga', 'penawaran', 'grosir', 'diskon', 'stok', 'reseller'],
         ],
     ],
 
