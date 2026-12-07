@@ -77,6 +77,7 @@ class EventServiceProvider extends ServiceProvider
 
         'App\Events\CustomerReplied' => [
             'App\Listeners\SendNotificationToUsers',
+            'App\Listeners\ApplyAutoTriage',
         ],
 
         'App\Events\UserCreatedConversation' => [
@@ -88,6 +89,7 @@ class EventServiceProvider extends ServiceProvider
         'App\Events\CustomerCreatedConversation' => [
             'App\Listeners\SendAutoReply',
             'App\Listeners\SendNotificationToUsers',
+            'App\Listeners\ApplyAutoTriage',
         ],
 
         'App\Events\UserAddedNote' => [

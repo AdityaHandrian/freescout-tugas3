@@ -55,6 +55,9 @@ class FetchEmailsCharacterizationTest extends TestCase
             'app.timezone'         => 'UTC',
             // Store the e-mail Date header as created_at (makes date handling observable).
             'app.use_mail_date_on_fetching' => true,
+            // FP: the golden master characterizes FetchEmails of FreeScout 1.8.254 only;
+            // the auto triage (event listener) is tested in AutoTriageFetchTest.
+            'fp.triage.enabled' => false,
         ]);
         $this->started_at = date('Y-m-d H:i:s', time() - 120);
         app()->forgetInstance('encrypter');

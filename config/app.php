@@ -704,6 +704,7 @@ return [
         App\Providers\EventServiceProvider::class,
         App\Providers\RouteServiceProvider::class,
         App\Providers\PolycastServiceProvider::class,
+        App\Providers\FpServiceProvider::class,
 
         /*
          * Custom Service Providers...

@@ -55,6 +55,11 @@ class Kernel extends ConsoleKernel
         $schedule->command('freescout:update-folder-counters')
             ->hourly();
 
+        // FP EPL: SLA reminders.
+        $schedule->command('fp:sla-remind')
+            ->cron('*/15 * * * *')
+            ->withoutOverlapping();
+
         $app_key = config('app.key');
         if ($app_key) {
             $crc = crc32($app_key);
