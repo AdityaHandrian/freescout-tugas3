@@ -188,6 +188,15 @@ class FetchEmailsCharacterizationTest extends TestCase
     }
 
     /**
+     * Hash of the notification Message-ID (FreeScout 1.8.254+): it
+     * authenticates both thread ID and user ID.
+     */
+    protected function notifyHash($thread_id, $user_id)
+    {
+        return \MailHelper::getNotificationMessageIdHash($thread_id, $user_id);
+    }
+
+    /**
      * The scenarios. Each entry: [label, closure returning [raw, mailbox, extra]].
      */
     protected function scenarios()
@@ -357,7 +366,7 @@ class FetchEmailsCharacterizationTest extends TestCase
                 'To'          => 'support@toko.test',
                 'Subject'     => 'Re: [#1] Pesanan belum sampai',
                 'Message-ID'  => '<s16@agents.test>',
-                'In-Reply-To' => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->replyHash($t->id).'@toko.test>',
+                'In-Reply-To' => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->notifyHash($t->id, $this->user->id).'@toko.test>',
             ], 'Balasan agen lewat email notifikasi.'), $this->mailbox];
         };
 
@@ -381,7 +390,7 @@ class FetchEmailsCharacterizationTest extends TestCase
                 'To'          => 'support@toko.test',
                 'Subject'     => 'Re: notif',
                 'Message-ID'  => '<s18@agents.test>',
-                'In-Reply-To' => '<FS_notify-'.$t->id.'-999-'.$this->replyHash($t->id).'@toko.test>',
+                'In-Reply-To' => '<FS_notify-'.$t->id.'-999-'.$this->notifyHash($t->id, 999).'@toko.test>',
             ], 'User tidak ada.'), $this->mailbox];
         };
 
@@ -394,7 +403,7 @@ class FetchEmailsCharacterizationTest extends TestCase
                 'Subject'        => 'Out of office',
                 'Message-ID'     => '<s19@agents.test>',
                 'Auto-Submitted' => 'auto-replied',
-                'In-Reply-To'    => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->replyHash($t->id).'@toko.test>',
+                'In-Reply-To'    => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->notifyHash($t->id, $this->user->id).'@toko.test>',
             ], 'Saya sedang cuti.'), $this->mailbox];
         };
 
@@ -406,7 +415,7 @@ class FetchEmailsCharacterizationTest extends TestCase
                 'To'          => 'support@toko.test',
                 'Subject'     => 'Re: notif',
                 'Message-ID'  => '<s20@agents.test>',
-                'In-Reply-To' => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->replyHash($t->id).'@toko.test>',
+                'In-Reply-To' => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->notifyHash($t->id, $this->user->id).'@toko.test>',
             ], 'Alamat pengirim lain.'), $this->mailbox];
         };
 
@@ -418,7 +427,7 @@ class FetchEmailsCharacterizationTest extends TestCase
                 'To'          => 'sales@toko.test',
                 'Subject'     => 'Fwd: [#1] Pesanan belum sampai',
                 'Message-ID'  => '<s21@agents.test>',
-                'In-Reply-To' => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->replyHash($t->id).'@toko.test>',
+                'In-Reply-To' => '<FS_notify-'.$t->id.'-'.$this->user->id.'-'.$this->notifyHash($t->id, $this->user->id).'@toko.test>',
             ], 'Tolong dibantu tim sales.'), $this->mailbox2];
         };
 

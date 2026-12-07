@@ -15,6 +15,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -33,6 +34,7 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -92,7 +94,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 },
                 {
@@ -114,7 +115,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -155,6 +155,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Minta penawaran",
                     "customer_email": "citra@pelanggan.test",
                     "cc": "[\"sales@toko.test\",\"billing@toko.test\",\"dewi@pelanggan.test\"]",
@@ -173,6 +174,7 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -232,7 +234,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 },
                 {
@@ -254,7 +255,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 },
                 {
@@ -276,7 +276,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 },
                 {
@@ -298,7 +297,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -351,6 +349,7 @@
                     "folder_id": 9,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Minta penawaran",
                     "customer_email": "citra@pelanggan.test",
                     "cc": "[\"sales@toko.test\",\"billing@toko.test\",\"dewi@pelanggan.test\",\"support@toko.test\"]",
@@ -369,6 +368,7 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -419,9 +419,17 @@
         "db": []
     },
     "S05_same_message_id_different_headers": {
-        "output": "[TS] Generated artificial Message-ID: fs-6ada39a7c24d04e72f6c12960ba79369@pelanggan.test\n[TS] Thread successfully created: 4\n",
+        "output": "[TS] Message with such Message-ID has been fetched before: s01@pelanggan.test\n",
         "seen": [
             "s01@pelanggan.test"
+        ],
+        "extra_import": [],
+        "db": []
+    },
+    "S06_missing_message_id": {
+        "output": "[TS] Message-ID is empty, generated artificial Message-ID: fs-dfba3014a8bb9b48d4630228cb49a69a@pelanggan.test\n[TS] Thread successfully created: 4\n",
+        "seen": [
+            ""
         ],
         "extra_import": [],
         "db": {
@@ -434,81 +442,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
-                    "subject": "Pesanan belum sampai (kirim ulang)",
-                    "customer_email": "budi@pelanggan.test",
-                    "cc": null,
-                    "bcc": null,
-                    "preview": "Kirim ulang.",
-                    "imported": 0,
-                    "has_attachments": 0,
-                    "mailbox_id": 1,
-                    "user_id": null,
-                    "customer_id": 1,
-                    "created_by_user_id": null,
-                    "created_by_customer_id": 1,
-                    "source_via": 1,
-                    "source_type": 1,
-                    "closed_by_user_id": null,
-                    "last_reply_from": 1,
-                    "created_at": "2026-11-02 10:00:00",
-                    "channel": null,
-                    "meta": null
-                }
-            ],
-            "threads": [
-                {
-                    "id": 4,
-                    "conversation_id": 4,
-                    "user_id": null,
-                    "type": 1,
-                    "subtype": null,
-                    "status": 1,
-                    "state": 2,
-                    "action_type": null,
-                    "action_data": null,
-                    "body": "Kirim ulang.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Pesanan belum sampai (kirim ulang)\r\nMessage-ID: <s01@pelanggan.test>",
-                    "from": "budi@pelanggan.test",
-                    "to": "[\"support@toko.test\"]",
-                    "cc": null,
-                    "bcc": null,
-                    "has_attachments": 0,
-                    "message_id": "fs-6ada39a7c24d04e72f6c12960ba79369@pelanggan.test",
-                    "source_via": 1,
-                    "source_type": 1,
-                    "customer_id": 1,
-                    "created_by_user_id": null,
-                    "created_by_customer_id": 1,
-                    "edited_by_user_id": null,
-                    "edited_at": null,
-                    "body_original": null,
-                    "first": 1,
-                    "saved_reply_id": null,
-                    "send_status": null,
-                    "send_status_data": null,
-                    "created_at": "2026-11-02 10:00:00",
-                    "meta": null,
-                    "imported": 0
-                }
-            ]
-        }
-    },
-    "S06_missing_message_id": {
-        "output": "[TS] Message-ID is empty, generated artificial Message-ID: fs-dfba3014a8bb9b48d4630228cb49a69a@pelanggan.test\n[TS] Thread successfully created: 5\n",
-        "seen": [
-            ""
-        ],
-        "extra_import": [],
-        "db": {
-            "conversations": [
-                {
-                    "id": 5,
-                    "number": 5,
-                    "threads_count": 1,
-                    "type": 1,
-                    "folder_id": 1,
-                    "status": 1,
-                    "state": 2,
+                    "priority": null,
                     "subject": "Tanpa message id",
                     "customer_email": "eko@pelanggan.test",
                     "cc": null,
@@ -527,13 +461,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 5,
-                    "conversation_id": 5,
+                    "id": 4,
+                    "conversation_id": 4,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -586,7 +521,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -601,7 +535,7 @@
         }
     },
     "S07_reply_to_header": {
-        "output": "[TS] Thread successfully created: 6\n",
+        "output": "[TS] Thread successfully created: 5\n",
         "seen": [
             "s07@sistem.test"
         ],
@@ -609,13 +543,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 6,
-                    "number": 6,
+                    "id": 5,
+                    "number": 5,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Form kontak",
                     "customer_email": "fajar@pelanggan.test",
                     "cc": null,
@@ -634,13 +569,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 6,
-                    "conversation_id": 6,
+                    "id": 5,
+                    "conversation_id": 5,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -693,7 +629,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 },
                 {
@@ -715,7 +650,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -736,7 +670,7 @@
         }
     },
     "S08_reply_to_unknown": {
-        "output": "[TS] Thread successfully created: 7\n",
+        "output": "[TS] Thread successfully created: 6\n",
         "seen": [
             "s08@pelanggan.test"
         ],
@@ -744,13 +678,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 7,
-                    "number": 7,
+                    "id": 6,
+                    "number": 6,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Reply to unknown",
                     "customer_email": "gita@pelanggan.test",
                     "cc": null,
@@ -769,13 +704,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 7,
-                    "conversation_id": 7,
+                    "id": 6,
+                    "conversation_id": 6,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -828,7 +764,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 },
                 {
@@ -850,7 +785,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -871,7 +805,7 @@
         }
     },
     "S09_mime_encoded_subject": {
-        "output": "[TS] Thread successfully created: 8\n",
+        "output": "[TS] Thread successfully created: 7\n",
         "seen": [
             "s09@pelanggan.test"
         ],
@@ -879,13 +813,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 8,
-                    "number": 8,
+                    "id": 7,
+                    "number": 7,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pertanyaan tentang garansi ✓",
                     "customer_email": "hana@pelanggan.test",
                     "cc": null,
@@ -904,13 +839,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 8,
-                    "conversation_id": 8,
+                    "id": 7,
+                    "conversation_id": 7,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -963,7 +899,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -978,7 +913,7 @@
         }
     },
     "S10_customer_reply_via_references": {
-        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 9\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 8\n",
         "seen": [
             "s10@pelanggan.test"
         ],
@@ -993,6 +928,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -1011,12 +947,13 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 9,
+                    "id": 8,
                     "conversation_id": 1,
                     "user_id": null,
                     "type": 1,
@@ -1063,6 +1000,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -1081,12 +1019,13 @@
                     "last_reply_from": 2,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 10,
+                    "id": 9,
                     "conversation_id": 1,
                     "user_id": 1,
                     "type": 2,
@@ -1123,7 +1062,7 @@
         }
     },
     "S12_customer_reply_to_agent_valid_hash": {
-        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 11\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 10\n",
         "seen": [
             "s12@pelanggan.test"
         ],
@@ -1138,6 +1077,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -1156,12 +1096,13 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 11,
+                    "id": 10,
                     "conversation_id": 1,
                     "user_id": null,
                     "type": 1,
@@ -1171,7 +1112,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Terima kasih, sudah saya terima.<br />\r\n<br />\r\nOn Mon, Agent wrote:<br />\r\n&gt; balasan agen",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s12@pelanggan.test>\r\nIn-Reply-To: <FS_reply-10-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s12@pelanggan.test>\r\nIn-Reply-To: <FS_reply-9-8f72f3a6aff3b75c@toko.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"support@toko.test\"]",
                     "cc": null,
@@ -1198,7 +1139,7 @@
         }
     },
     "S13_customer_reply_invalid_hash": {
-        "output": "[TS] Message from: Customer\n[TS] Message from: Customer\n[TS] Thread successfully created: 12\n",
+        "output": "[TS] Message from: Customer\n[TS] Message from: Customer\n[TS] Thread successfully created: 11\n",
         "seen": [
             "s13@pelanggan.test"
         ],
@@ -1206,13 +1147,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 9,
-                    "number": 9,
+                    "id": 8,
+                    "number": 8,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Re: Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -1231,13 +1173,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 12,
-                    "conversation_id": 9,
+                    "id": 11,
+                    "conversation_id": 8,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -1246,7 +1189,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Hash palsu.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s13@pelanggan.test>\r\nIn-Reply-To: <FS_reply-10-0000000000000000@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s13@pelanggan.test>\r\nIn-Reply-To: <FS_reply-9-0000000000000000@toko.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"support@toko.test\"]",
                     "cc": null,
@@ -1273,7 +1216,7 @@
         }
     },
     "S14_customer_reply_to_autoreply": {
-        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 13\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 12\n",
         "seen": [
             "s14@pelanggan.test"
         ],
@@ -1288,6 +1231,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -1306,12 +1250,13 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 13,
+                    "id": 12,
                     "conversation_id": 1,
                     "user_id": null,
                     "type": 1,
@@ -1321,7 +1266,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Membalas auto reply.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Auto reply\r\nMessage-ID: <s14@pelanggan.test>\r\nIn-Reply-To: <FS_autoreply-10-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Auto reply\r\nMessage-ID: <s14@pelanggan.test>\r\nIn-Reply-To: <FS_autoreply-9-8f72f3a6aff3b75c@toko.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"support@toko.test\"]",
                     "cc": null,
@@ -1348,7 +1293,7 @@
         }
     },
     "S15_reply_found_by_body_marker": {
-        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 14\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 13\n",
         "seen": [
             "s15@pelanggan.test"
         ],
@@ -1363,11 +1308,12 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
                     "bcc": null,
-                    "preview": "Balasan via marker {#FS:RlNfcmVwbHktMTAtYWYzMTMzYTUzZmMwMGUxOEB0b2tvLnRlc3Q=#}",
+                    "preview": "Balasan via marker {#FS:RlNfcmVwbHktOS04ZjcyZjNhNmFmZjNiNzVjQHRva28udGVzdA==#}",
                     "imported": 0,
                     "has_attachments": 0,
                     "mailbox_id": 1,
@@ -1381,12 +1327,13 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 14,
+                    "id": 13,
                     "conversation_id": 1,
                     "user_id": null,
                     "type": 1,
@@ -1395,7 +1342,7 @@
                     "state": 2,
                     "action_type": null,
                     "action_data": null,
-                    "body": "<div>Balasan via marker</div><div style=\"display:none\">{#FS:RlNfcmVwbHktMTAtYWYzMTMzYTUzZmMwMGUxOEB0b2tvLnRlc3Q=#}</div>",
+                    "body": "<div>Balasan via marker</div><div style=\"display:none\">{#FS:RlNfcmVwbHktOS04ZjcyZjNhNmFmZjNiNzVjQHRva28udGVzdA==#}</div>",
                     "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: support@toko.test\r\nSubject: Re: Pesanan\r\nMessage-ID: <s15@pelanggan.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"support@toko.test\"]",
@@ -1423,7 +1370,7 @@
         }
     },
     "S16_agent_reply_to_notification": {
-        "output": "[TS] Message from: User\n[TS] Thread successfully created: 15\n",
+        "output": "[TS] Message from: User\n[TS] Thread successfully created: 14\n",
         "seen": [
             "s16@agents.test"
         ],
@@ -1438,6 +1385,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": "[\"support@toko.test\"]",
@@ -1456,12 +1404,13 @@
                     "last_reply_from": 2,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 15,
+                    "id": 14,
                     "conversation_id": 1,
                     "user_id": null,
                     "type": 2,
@@ -1471,7 +1420,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Balasan agen lewat email notifikasi.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Agen Satu <agent@agents.test>\r\nTo: support@toko.test\r\nSubject: Re: [#1] Pesanan belum sampai\r\nMessage-ID: <s16@agents.test>\r\nIn-Reply-To: <FS_notify-10-1-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Agen Satu <agent@agents.test>\r\nTo: support@toko.test\r\nSubject: Re: [#1] Pesanan belum sampai\r\nMessage-ID: <s16@agents.test>\r\nIn-Reply-To: <FS_notify-9-1-c91a5638f016fd73@toko.test>",
                     "from": "agent@agents.test",
                     "to": "[\"budi@pelanggan.test\"]",
                     "cc": null,
@@ -1515,7 +1464,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -1530,10 +1478,10 @@
             "send_logs": [
                 {
                     "id": 1,
-                    "thread_id": 15,
+                    "thread_id": 14,
                     "customer_id": 1,
                     "user_id": null,
-                    "message_id": "FS_reply-15-3fc1165b1abc6ab5@toko.test",
+                    "message_id": "FS_reply-14-b408361eea6748a5@toko.test",
                     "email": "budi@pelanggan.test",
                     "mail_type": 1,
                     "status": 2,
@@ -1545,7 +1493,7 @@
         }
     },
     "S17_notification_invalid_hash": {
-        "output": "[TS] Invalid hash in the Message-ID: FS_notify-10-1-abcdefabcdefabcd@toko.test\n",
+        "output": "[TS] Invalid hash in the Message-ID: FS_notify-9-1-abcdefabcdefabcd@toko.test\n",
         "seen": [
             "s17@agents.test"
         ],
@@ -1560,7 +1508,7 @@
                     "subject_type": null,
                     "causer_id": null,
                     "causer_type": null,
-                    "properties": "{\"error\":\"Invalid hash in the Message-ID: FS_notify-10-1-abcdefabcdefabcd@toko.test\",\"mailbox\":\"Support\"}",
+                    "properties": "{\"error\":\"Invalid hash in the Message-ID: FS_notify-9-1-abcdefabcdefabcd@toko.test\",\"mailbox\":\"Support\"}",
                     "created_at": "<now>"
                 }
             ]
@@ -1611,7 +1559,7 @@
         }
     },
     "S20_notification_sender_mismatch": {
-        "output": "[TS] Message from: User\n[TS] Sender address other@agents.test does not match Agen Satu user email: agent@agents.test. Add agent@agents.test to user's Alternate Emails in the users's profile to allow the user reply from this address.\n",
+        "output": "[TS] Message from: User\n[TS] Sender address other@agents.test does not match Agen Satu user email: agent@agents.test. Add other@agents.test to user's Alternate Emails in the users's profile to allow the user reply from this address.\n",
         "seen": [
             "s20@agents.test"
         ],
@@ -1637,7 +1585,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -1673,14 +1620,14 @@
                     "subject_type": null,
                     "causer_id": null,
                     "causer_type": null,
-                    "properties": "{\"error\":\"Sender address other@agents.test does not match Agen Satu user email: agent@agents.test. Add agent@agents.test to user's Alternate Emails in the users's profile to allow the user reply from this address.\",\"mailbox\":\"Support\"}",
+                    "properties": "{\"error\":\"Sender address other@agents.test does not match Agen Satu user email: agent@agents.test. Add other@agents.test to user's Alternate Emails in the users's profile to allow the user reply from this address.\",\"mailbox\":\"Support\"}",
                     "created_at": "<now>"
                 }
             ]
         }
     },
     "S21_forwarded_notification_to_other_mailbox": {
-        "output": "[TS] Message from: User\n[TS] Forwarded email notification detected. Creating a new conversation.\n[TS] Thread successfully created: 16\n",
+        "output": "[TS] Message from: User\n[TS] Forwarded email notification detected. Creating a new conversation.\n[TS] Thread successfully created: 15\n",
         "seen": [
             "s21@agents.test"
         ],
@@ -1688,13 +1635,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 10,
-                    "number": 10,
+                    "id": 9,
+                    "number": 9,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 9,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Fwd: [#1] Pesanan belum sampai",
                     "customer_email": "agent@agents.test",
                     "cc": null,
@@ -1713,13 +1661,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 16,
-                    "conversation_id": 10,
+                    "id": 15,
+                    "conversation_id": 9,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -1728,7 +1677,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Tolong dibantu tim sales.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: agent@agents.test\r\nTo: sales@toko.test\r\nSubject: Fwd: [#1] Pesanan belum sampai\r\nMessage-ID: <s21@agents.test>\r\nIn-Reply-To: <FS_notify-10-1-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: agent@agents.test\r\nTo: sales@toko.test\r\nSubject: Fwd: [#1] Pesanan belum sampai\r\nMessage-ID: <s21@agents.test>\r\nIn-Reply-To: <FS_notify-9-1-c91a5638f016fd73@toko.test>",
                     "from": "agent@agents.test",
                     "to": "[\"sales@toko.test\"]",
                     "cc": null,
@@ -1755,7 +1704,7 @@
         }
     },
     "S22_reply_to_user_thread_by_message_id": {
-        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 17\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 16\n",
         "seen": [
             "s22@agents.test"
         ],
@@ -1770,16 +1719,17 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
-                    "customer_email": "agent@agents.test",
-                    "cc": "[\"budi@pelanggan.test\"]",
+                    "customer_email": "budi@pelanggan.test",
+                    "cc": null,
                     "bcc": null,
                     "preview": "Agen membalas balasannya sendiri.",
                     "imported": 0,
                     "has_attachments": 0,
                     "mailbox_id": 1,
                     "user_id": null,
-                    "customer_id": 13,
+                    "customer_id": 1,
                     "created_by_user_id": null,
                     "created_by_customer_id": 1,
                     "source_via": 1,
@@ -1788,12 +1738,13 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 17,
+                    "id": 16,
                     "conversation_id": 1,
                     "user_id": null,
                     "type": 1,
@@ -1830,7 +1781,7 @@
         }
     },
     "S23_forward_as_customer": {
-        "output": "[TS] Thread successfully created: 18\n",
+        "output": "[TS] Thread successfully created: 17\n",
         "seen": [
             "s23@agents.test"
         ],
@@ -1838,13 +1789,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 11,
-                    "number": 11,
+                    "id": 10,
+                    "number": 10,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Komplain barang rusak",
                     "customer_email": "indra@pelanggan.test",
                     "cc": null,
@@ -1863,13 +1815,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 18,
-                    "conversation_id": 11,
+                    "id": 17,
+                    "conversation_id": 10,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -1922,7 +1875,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -1937,7 +1889,7 @@
         }
     },
     "S24_bounce_delivery_status": {
-        "output": "[TS] Thread successfully created: 19\n",
+        "output": "[TS] Thread successfully created: 18\n",
         "seen": [
             "s24@pelanggan.test"
         ],
@@ -1945,13 +1897,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 12,
-                    "number": 12,
+                    "id": 11,
+                    "number": 11,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Delivery Status Notification (Failure)",
                     "customer_email": "postmaster@pelanggan.test",
                     "cc": null,
@@ -1970,12 +1923,13 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 10,
+                    "id": 9,
                     "conversation_id": 1,
                     "user_id": 1,
                     "type": 2,
@@ -2003,14 +1957,14 @@
                     "first": 0,
                     "saved_reply_id": null,
                     "send_status": 5,
-                    "send_status_data": "{\"bounced_by_thread\":19,\"bounced_by_conversation\":12}",
+                    "send_status_data": "{\"bounced_by_thread\":18,\"bounced_by_conversation\":11}",
                     "created_at": "2026-11-02 11:00:00",
                     "meta": null,
                     "imported": 0
                 },
                 {
-                    "id": 19,
-                    "conversation_id": 12,
+                    "id": 18,
+                    "conversation_id": 11,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2037,7 +1991,7 @@
                     "first": 1,
                     "saved_reply_id": null,
                     "send_status": null,
-                    "send_status_data": "{\"is_bounce\":true,\"bounce_for_thread\":10,\"bounce_for_conversation\":1}",
+                    "send_status_data": "{\"is_bounce\":true,\"bounce_for_thread\":9,\"bounce_for_conversation\":1}",
                     "created_at": "2026-11-02 10:00:00",
                     "meta": null,
                     "imported": 0
@@ -2063,7 +2017,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -2078,7 +2031,7 @@
             "send_logs": [
                 {
                     "id": 3,
-                    "thread_id": 10,
+                    "thread_id": 9,
                     "customer_id": null,
                     "user_id": null,
                     "message_id": null,
@@ -2093,7 +2046,7 @@
             "attachments": [
                 {
                     "id": 1,
-                    "thread_id": 19,
+                    "thread_id": 18,
                     "user_id": null,
                     "file_name": "1b739503",
                     "mime_type": "text/plain",
@@ -2104,12 +2057,12 @@
                 },
                 {
                     "id": 2,
-                    "thread_id": 19,
+                    "thread_id": 18,
                     "user_id": null,
-                    "file_name": "b48c729a",
+                    "file_name": "a9d859fe",
                     "mime_type": "text/plain",
                     "type": 8,
-                    "size": 149,
+                    "size": 148,
                     "embedded": 0,
                     "token_type": 3
                 }
@@ -2117,7 +2070,7 @@
         }
     },
     "S25_bounce_mailer_daemon": {
-        "output": "[TS] Bounce detected by From header: mailer-daemon@mx.pelanggan.test\n[TS] Thread successfully created: 20\n",
+        "output": "[TS] Bounce detected by From header: mailer-daemon@mx.pelanggan.test\n[TS] Thread successfully created: 19\n",
         "seen": [
             "s25@mx.pelanggan.test"
         ],
@@ -2125,13 +2078,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 13,
-                    "number": 13,
+                    "id": 12,
+                    "number": 12,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Undelivered Mail Returned to Sender",
                     "customer_email": "mailer-daemon@mx.pelanggan.test",
                     "cc": null,
@@ -2150,13 +2104,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 20,
-                    "conversation_id": 13,
+                    "id": 19,
+                    "conversation_id": 12,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2209,7 +2164,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -2224,7 +2178,7 @@
         }
     },
     "S26_bounce_return_path": {
-        "output": "[TS] Bounce detected by Return-Path header.\n[TS] Thread successfully created: 21\n",
+        "output": "[TS] Bounce detected by Return-Path header.\n[TS] Thread successfully created: 20\n",
         "seen": [
             "s26@mx.pelanggan.test"
         ],
@@ -2232,13 +2186,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 14,
-                    "number": 14,
+                    "id": 13,
+                    "number": 13,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Gagal kirim",
                     "customer_email": "robot@mx.pelanggan.test",
                     "cc": null,
@@ -2257,13 +2212,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 21,
-                    "conversation_id": 14,
+                    "id": 20,
+                    "conversation_id": 13,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2316,7 +2272,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -2331,7 +2286,7 @@
         }
     },
     "S27_jira_message_id": {
-        "output": "[TS] Thread successfully created: 22\n",
+        "output": "[TS] Thread successfully created: 21\n",
         "seen": [
             "JIRA.10001.1700000000000.123.456@Atlassian.JIRA"
         ],
@@ -2339,13 +2294,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 15,
-                    "number": 15,
+                    "id": 14,
+                    "number": 14,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "[JIRA] (PRJ-1) Bug",
                     "customer_email": "jira@perusahaan.test",
                     "cc": null,
@@ -2364,13 +2320,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 22,
-                    "conversation_id": 15,
+                    "id": 21,
+                    "conversation_id": 14,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2423,7 +2380,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -2438,7 +2394,7 @@
         }
     },
     "S28_jira_follow_up": {
-        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 23\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 22\n",
         "seen": [
             "JIRA.10001.1700000000000.789.999@Atlassian.JIRA"
         ],
@@ -2446,13 +2402,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 15,
-                    "number": 15,
+                    "id": 14,
+                    "number": 14,
                     "threads_count": 2,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "[JIRA] (PRJ-1) Bug",
                     "customer_email": "jira@perusahaan.test",
                     "cc": null,
@@ -2471,13 +2428,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 23,
-                    "conversation_id": 15,
+                    "id": 22,
+                    "conversation_id": 14,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2513,7 +2471,7 @@
         }
     },
     "S29_prev_thread_other_mailbox_without_in_reply_to": {
-        "output": "[TS] Message from: Customer\n[TS] Message from: Customer\n[TS] Thread successfully created: 24\n",
+        "output": "[TS] Message from: Customer\n[TS] Sender citra@pelanggan.test is not a participant of the conversation found by unhashed Message-ID: s01@pelanggan.test\n[TS] Message from: Customer\n[TS] Thread successfully created: 23\n",
         "seen": [
             "s29@pelanggan.test"
         ],
@@ -2521,13 +2479,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 16,
-                    "number": 16,
+                    "id": 15,
+                    "number": 15,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 9,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Re: Minta penawaran",
                     "customer_email": "citra@pelanggan.test",
                     "cc": null,
@@ -2546,13 +2505,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 24,
-                    "conversation_id": 16,
+                    "id": 23,
+                    "conversation_id": 15,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2588,7 +2548,7 @@
         }
     },
     "S31_latent_null_user_defect": {
-        "output": "[TS] Message from: Customer\n[TS] Error: Attempt to read property \"id\" on null; File: <file> (<line>)\n",
+        "output": "[TS] Message from: Customer\n[TS] Thread successfully created: 25\n",
         "seen": [
             "s31@agents.test"
         ],
@@ -2598,21 +2558,22 @@
                 {
                     "id": 1,
                     "number": 1,
-                    "threads_count": 9,
+                    "threads_count": 10,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
-                    "customer_email": "agent@agents.test",
-                    "cc": "[\"budi@pelanggan.test\"]",
+                    "customer_email": "budi@pelanggan.test",
+                    "cc": "[\"support@toko.test\"]",
                     "bcc": null,
-                    "preview": "Halo Budi, paket sedang dikirim.",
+                    "preview": "Probe null user.",
                     "imported": 0,
                     "has_attachments": 0,
                     "mailbox_id": 1,
                     "user_id": null,
-                    "customer_id": 13,
+                    "customer_id": 1,
                     "created_by_user_id": null,
                     "created_by_customer_id": 1,
                     "source_via": 1,
@@ -2621,12 +2582,13 @@
                     "last_reply_from": 2,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
-                    "id": 25,
+                    "id": 24,
                     "conversation_id": 1,
                     "user_id": 1,
                     "type": 2,
@@ -2654,23 +2616,59 @@
                     "first": 0,
                     "saved_reply_id": null,
                     "send_status": 5,
-                    "send_status_data": "{\"bounced_by_thread\":19,\"bounced_by_conversation\":12}",
+                    "send_status_data": "{\"bounced_by_thread\":18,\"bounced_by_conversation\":11}",
                     "created_at": "2026-11-02 11:30:00",
+                    "meta": null,
+                    "imported": 0
+                },
+                {
+                    "id": 25,
+                    "conversation_id": 1,
+                    "user_id": null,
+                    "type": 2,
+                    "subtype": null,
+                    "status": 1,
+                    "state": 2,
+                    "action_type": null,
+                    "action_data": null,
+                    "body": "Probe null user.",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: agent@agents.test\r\nTo: support@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s31@agents.test>\r\nIn-Reply-To: <FS_reply-99999-783645e5a992ce86@toko.test>",
+                    "from": "agent@agents.test",
+                    "to": "[\"budi@pelanggan.test\"]",
+                    "cc": null,
+                    "bcc": null,
+                    "has_attachments": 0,
+                    "message_id": "s31@agents.test",
+                    "source_via": 2,
+                    "source_type": 1,
+                    "customer_id": 1,
+                    "created_by_user_id": 1,
+                    "created_by_customer_id": null,
+                    "edited_by_user_id": null,
+                    "edited_at": null,
+                    "body_original": null,
+                    "first": 0,
+                    "saved_reply_id": null,
+                    "send_status": 1,
+                    "send_status_data": null,
+                    "created_at": "2026-11-02 10:00:00",
                     "meta": null,
                     "imported": 0
                 }
             ],
-            "activity_logs": [
+            "send_logs": [
                 {
-                    "id": 5,
-                    "log_name": "fetch_errors",
-                    "description": "error_fetching_email",
-                    "subject_id": null,
-                    "subject_type": null,
-                    "causer_id": null,
-                    "causer_type": null,
-                    "properties": "{\"error\":\"Error: Attempt to read property \\\"id\\\" on null; File: <file> (<line>)\",\"mailbox\":\"Support\"}",
-                    "created_at": "<now>"
+                    "id": 4,
+                    "thread_id": 25,
+                    "customer_id": 1,
+                    "user_id": null,
+                    "message_id": "FS_reply-25-bfaa664334b8a2d9@toko.test",
+                    "email": "budi@pelanggan.test",
+                    "mail_type": 1,
+                    "status": 2,
+                    "status_message": "",
+                    "created_at": "<now>",
+                    "smtp_queue_id": null
                 }
             ]
         }
@@ -2684,13 +2682,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 17,
-                    "number": 17,
+                    "id": 16,
+                    "number": 16,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Fwd: Komplain kedua",
                     "customer_email": "agent@agents.test",
                     "cc": "[\"atasan@agents.test\"]",
@@ -2709,13 +2708,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
                     "id": 26,
-                    "conversation_id": 17,
+                    "conversation_id": 16,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2768,7 +2768,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -2791,13 +2790,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 18,
-                    "number": 18,
+                    "id": 17,
+                    "number": 17,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Jam komputer salah",
                     "customer_email": "kiki@pelanggan.test",
                     "cc": null,
@@ -2816,13 +2816,14 @@
                     "last_reply_from": 1,
                     "created_at": "<now>",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
                     "id": 27,
-                    "conversation_id": 18,
+                    "conversation_id": 17,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2875,7 +2876,6 @@
                     "country": null,
                     "created_at": "<now>",
                     "channel": null,
-                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -2898,13 +2898,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 19,
-                    "number": 19,
+                    "id": 18,
+                    "number": 18,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 9,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Re: Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -2923,13 +2924,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
                     "id": 28,
-                    "conversation_id": 19,
+                    "conversation_id": 18,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -2938,7 +2940,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Saya kirim ke sales.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: sales@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s34@pelanggan.test>\r\nIn-Reply-To: <FS_reply-10-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: sales@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s34@pelanggan.test>\r\nIn-Reply-To: <FS_reply-9-8f72f3a6aff3b75c@toko.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"sales@toko.test\"]",
                     "cc": null,
@@ -2980,6 +2982,7 @@
                     "folder_id": 9,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Minta penawaran",
                     "customer_email": "citra@pelanggan.test",
                     "cc": null,
@@ -2998,6 +3001,7 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -3055,6 +3059,7 @@
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Minta penawaran",
                     "customer_email": "citra@pelanggan.test",
                     "cc": null,
@@ -3073,6 +3078,7 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -3165,14 +3171,15 @@
                 {
                     "id": 1,
                     "number": 1,
-                    "threads_count": 10,
+                    "threads_count": 11,
                     "type": 1,
                     "folder_id": 1,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
-                    "cc": "[\"agent@agents.test\"]",
+                    "cc": null,
                     "bcc": null,
                     "preview": "Percakapan yang dipindah.",
                     "imported": 0,
@@ -3188,6 +3195,7 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
@@ -3203,7 +3211,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Percakapan yang dipindah.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: sales@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s37@pelanggan.test>\r\nIn-Reply-To: <FS_reply-10-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: sales@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s37@pelanggan.test>\r\nIn-Reply-To: <FS_reply-9-8f72f3a6aff3b75c@toko.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"sales@toko.test\"]",
                     "cc": null,
@@ -3238,13 +3246,14 @@
         "db": {
             "conversations": [
                 {
-                    "id": 20,
-                    "number": 20,
+                    "id": 19,
+                    "number": 19,
                     "threads_count": 1,
                     "type": 1,
                     "folder_id": 9,
                     "status": 1,
                     "state": 2,
+                    "priority": null,
                     "subject": "Re: Pesanan belum sampai",
                     "customer_email": "budi@pelanggan.test",
                     "cc": null,
@@ -3263,13 +3272,14 @@
                     "last_reply_from": 1,
                     "created_at": "2026-11-02 10:00:00",
                     "channel": null,
+                    "channel_id": null,
                     "meta": null
                 }
             ],
             "threads": [
                 {
                     "id": 33,
-                    "conversation_id": 20,
+                    "conversation_id": 19,
                     "user_id": null,
                     "type": 1,
                     "subtype": null,
@@ -3278,7 +3288,7 @@
                     "action_type": null,
                     "action_data": null,
                     "body": "Tanpa In-Reply-To.",
-                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: sales@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s38@pelanggan.test>\r\nReferences: <FS_reply-10-af3133a53fc00e18@toko.test>",
+                    "headers": "Date: Mon, 02 Nov 2026 10:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nFrom: Budi Santoso <budi@pelanggan.test>\r\nTo: sales@toko.test\r\nSubject: Re: Pesanan belum sampai\r\nMessage-ID: <s38@pelanggan.test>\r\nReferences: <FS_reply-9-8f72f3a6aff3b75c@toko.test>",
                     "from": "budi@pelanggan.test",
                     "to": "[\"sales@toko.test\"]",
                     "cc": null,
@@ -3313,7 +3323,7 @@
         "db": {
             "activity_logs": [
                 {
-                    "id": 6,
+                    "id": 5,
                     "log_name": "fetch_errors",
                     "description": "error_fetching_email",
                     "subject_id": null,
