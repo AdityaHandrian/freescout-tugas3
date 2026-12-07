@@ -700,11 +700,11 @@ class Message {
      * @return $this
      */
     public function setFetchOption($option): Message {
-        if (is_long($option) === true) {
+        if (is_int($option) === true) {
             $this->fetch_options = $option;
         } elseif (is_null($option) === true) {
             $config = ClientManager::get('options.fetch', IMAP::FT_UID);
-            $this->fetch_options = is_long($config) ? $config : 1;
+            $this->fetch_options = is_int($config) ? $config : 1;
         }
 
         return $this;
@@ -717,11 +717,11 @@ class Message {
      * @return $this
      */
     public function setSequence($sequence): Message {
-        if (is_long($sequence)) {
+        if (is_int($sequence)) {
             $this->sequence = $sequence;
         } elseif (is_null($sequence)) {
             $config = ClientManager::get('options.sequence', IMAP::ST_MSGN);
-            $this->sequence = is_long($config) ? $config : IMAP::ST_MSGN;
+            $this->sequence = is_int($config) ? $config : IMAP::ST_MSGN;
         }
 
         return $this;
@@ -854,9 +854,9 @@ class Message {
         try {
             if (!$result) {
                 if (!$from) {
-                    return mb_convert_encoding($str, $to);
+                    return \Helper::mbConvertEncoding($str, $to);
                 }
-                return mb_convert_encoding($str, $to, $from);
+                return \Helper::mbConvertEncoding($str, $to, $from);
             } else {
                 return $result;
             }
@@ -1495,6 +1495,14 @@ class Message {
      */
     public function setClient($client): Message {
         $this->client = $client;
+        // Folder path may be null if the connection was dropped and re-established
+        // while iterating over messages (Client::disconnect() resets the active folder).
+        // openFolder() has a strict string typehint, so throw an Exception
+        // which is caught by the callers instead of an uncaught TypeError.
+        // https://github.com/freescout-help-desk/freescout/issues/5770
+        if ($this->folder_path === null || $this->folder_path === '') {
+            throw new Exceptions\RuntimeException('Folder path is not set');
+        }
         $this->client->openFolder($this->folder_path);
 
         return $this;

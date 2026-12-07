@@ -6,7 +6,7 @@
 @section('sidebar')
     @include('partials/sidebar_menu_toggle')
     <div class="sidebar-title">
-		{!! safe_raw_html(Eventy::filter('search.title', __('Search')), ['iframe']) !!}
+		{!! safe_raw_html(Eventy::filter('search.header', __('Search')), ['iframe']) !!}
 	</div>
     <ul class="sidebar-menu sidebar-menu-noicons">
     	@if (!$recent || (count($recent) == 1 && $recent[0] == $q))
@@ -74,6 +74,27 @@
                         @endforeach
                     </select>
 		        </div>
+				{{--<div class="col-sm-6 form-group @if (isset($filters['company'])) active @endif" data-filter="company">
+		            <label>{{ __('Company') }} <b class="remove" data-toggle="tooltip" title="{{ __('Remove filter') }}">×</b></label>
+		            <input type="text" name="f[company]" value="{{ $filters['company'] ?? ''}}" class="form-control" @if (empty($filters['company'])) disabled @endif>
+		        </div>--}}
+				<div class="col-sm-6 form-group @if (isset($filters['company'])) active @endif" data-filter="company">
+		            <label>{{ __('Company') }} <b class="remove" data-toggle="tooltip" title="{{ __('Remove filter') }}">×</b></label>
+		            <input type="text" name="f[company]" value="{{ $filters['company'] ?? ''}}" class="form-control" @if (empty($filters['company'])) disabled @endif>
+		        </div>
+				<div class="col-sm-6 form-group @if (isset($filters['country'])) active @endif" data-filter="country">
+		            <label>{{ __('Country') }} <b class="remove" data-toggle="tooltip" title="{{ __('Remove filter') }}">×</b></label>
+		            <select name="f[country]" class="form-control" @if (empty($filters['country'])) disabled @endif>
+		            	<option value=""></option>
+                        @foreach (App\Customer::$countries as $country_code => $country_name)
+                            <option value="{{ $country_code }}" @if (!empty($filters['country']) && $filters['country'] == $country_code)selected="selected"@endif>{{ __($country_name) }}</option>
+                        @endforeach
+                    </select>
+		        </div>
+				<div class="col-sm-6 form-group @if (isset($filters['city'])) active @endif" data-filter="city">
+		            <label>{{ __('City') }} <b class="remove" data-toggle="tooltip" title="{{ __('Remove filter') }}">×</b></label>
+		            <input type="text" name="f[city]" value="{{ $filters['city'] ?? ''}}" class="form-control" @if (empty($filters['city'])) disabled @endif>
+		        </div>
 				<div class="col-sm-6 form-group @if (isset($filters['status'])) active @endif" data-filter="status">
 		            <label>{{ __('Status') }} <b class="remove" data-toggle="tooltip" title="{{ __('Remove filter') }}">×</b></label>
 		            <select name="f[status][]" class="form-control filter-multiple" multiple @if (empty($filters['status'])) disabled @endif>
@@ -89,6 +110,14 @@
 		            	{{--<option value=""></option>--}}
                         @foreach (App\Conversation::$states as $state_id => $dummy)
                             <option value="{{ $state_id }}" @if (!empty($filters['state']) && in_array($state_id, $filters['state']))selected="selected"@endif>{{ App\Conversation::stateCodeToName($state_id) }}</option>
+                        @endforeach
+                    </select>
+		        </div>
+				<div class="col-sm-6 form-group @if (isset($filters['priority'])) active @endif" data-filter="priority">
+		            <label>{{ __('Priority') }} <b class="remove" data-toggle="tooltip" title="{{ __('Remove filter') }}">×</b></label>
+		            <select name="f[priority][]" class="form-control filter-multiple" multiple @if (empty($filters['priority'])) disabled @endif>
+                        @foreach (App\Conversation::getPrioritiesWithNames() as $priority_id => $priority_name)
+                            <option value="{{ $priority_id }}" @if (!empty($filters['priority']) && in_array($priority_id, $filters['priority']))selected="selected"@endif>{{ $priority_name }}</option>
                         @endforeach
                     </select>
 		        </div>
@@ -157,10 +186,10 @@
 			@if (Eventy::filter('search.is_tab_visible', true, App\Conversation::SEARCH_MODE_CONV))
 		    	<li @if ($mode == App\Conversation::SEARCH_MODE_CONV)class="active search-tab-conv"@endif><a href="{{ \Helper::fixProtocol(request()->fullUrlWithQuery(['mode' => App\Conversation::SEARCH_MODE_CONV])) }}">{{ __('Conversations') }} <b>({{ $conversations->total() }})</b>@action('search.conversations_tab_append', $filters, $conversations->total())</a></li>
 		    @endif
-		    <li @if ($mode == App\Conversation::SEARCH_MODE_CUSTOMERS)class="active"@endif><a href="{{ \Helper::fixProtocol(request()->fullUrlWithQuery(['mode' => App\Conversation::SEARCH_MODE_CUSTOMERS])) }}">{{ __('Customers') }} <b>({{ $customers->total() }})</b></a></li>
+		    <li @if ($mode == App\Conversation::SEARCH_MODE_CUSTOMERS)class="active"@endif><a href="@if ($mode == App\Conversation::SEARCH_MODE_CUSTOMERS)#@else{{ \Helper::fixProtocol(request()->fullUrlWithQuery(['mode' => App\Conversation::SEARCH_MODE_CUSTOMERS])) }}@endif">{{ __('Customers') }} <b>({{ $customers->total() }})</b>@if ($mode == App\Conversation::SEARCH_MODE_CUSTOMERS && count($customers)) <i class="text-link glyphicon @if (\Helper::getCustomersView() == 'table') glyphicon-th-large @else glyphicon-th-list @endif customers-view-switch" role="button" data-title-table="{{ __('Table View') }}" data-title-cards="{{ __('Cards View') }}" title="@if (\Helper::getCustomersView() == 'table'){{ __('Cards View') }}@else{{ __('Table View') }}@endif" data-toggle="tooltip"></i>@endif</a></li>
 		</ul>
 		@if ($mode == App\Conversation::SEARCH_MODE_CONV)
-	    	@include('conversations/conversations_table', ['mailbox' => $search_mailbox, 'params' => ['target_blank' => true, 'show_mailbox' => (count(Auth::user()->mailboxesCanView(true)) > 1)]])
+	    	@include('conversations/conversations_table', ['mailbox' => $search_mailbox, 'params' => ['target_blank' => (bool)config('app.open_links_in_new_tab'), 'show_mailbox' => (count(Auth::user()->mailboxesCanView(true)) > 1)]])
 	    @else
 	    	@include('customers/partials/customers_table')
 	    @endif

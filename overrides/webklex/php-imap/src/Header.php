@@ -230,7 +230,7 @@ class Header {
                 // Convert charset if necessary.
                 if (function_exists('mb_convert_encoding') && strtolower($charset) !== 'utf-8') {
                     try {
-                        $boundary = mb_convert_encoding($new_boundary, 'UTF-8', $charset);
+                        $boundary = \Helper::mbConvertEncoding($new_boundary, 'UTF-8', $charset);
                     } catch (\Exception $e) {
                         // Do nothing.
                     }
@@ -303,6 +303,12 @@ class Header {
         // Consider rfc822 option to be always 'true'.
         if (extension_loaded('imap') /*&& isset($this->config) && $this->config["rfc822"]*/) {
             $raw_imap_headers = (array)\imap_rfc822_parse_headers($raw_headers);
+            // c-client queues warnings (for example "Missing address after comma" for
+            // an address header with a trailing comma) even when the header is parsed
+            // correctly. If not cleared, PHP reports them as a notice on request shutdown.
+            // https://github.com/freescout-help-desk/freescout/issues/5841
+            \imap_errors();
+            \imap_alerts();
             foreach ($raw_imap_headers as $key => $values) {
                 $key = str_replace("-", "_", $key);
                 $values = self::sanitizeHeaderValue($values);
@@ -311,6 +317,9 @@ class Header {
                 }
             }
         }
+        // Headers can have bare LF line endings, for example in .eml files.
+        // imap_rfc822_parse_headers() accepts them, so convert them to CRLF.
+        $raw_headers = preg_replace("/\r?\n/", "\r\n", $raw_headers);
         $lines = explode("\r\n", preg_replace("/\r\n\s/", ' ', $raw_headers));
         $prev_header = null;
         foreach ($lines as $line) {
@@ -397,6 +406,12 @@ class Header {
             }
         }
 
+        // Like imap_rfc822_parse_headers(), use From as Sender when there is no Sender header.
+        if (!isset($headers['sender']) && isset($headers['from'])) {
+            $headers['sender'] = $headers['from'];
+            $headers['senderaddress'] = $headers['fromaddress'] ?? '';
+        }
+
         return (object)array_merge($headers, $imap_headers);
     }
 
@@ -410,8 +425,6 @@ class Header {
                     && ($v->mailbox == '>' || $v->mailbox == 'INVALID_ADDRESS') 
                     && ((isset($v->host) && ($v->host == '.SYNTAX-ERROR.' || $v->host === null)) || !isset($v->host))
                 ) {
-                    echo 'unset: '.$v->mailbox;
-
                     unset($value[$i]);
                 }
             }
@@ -506,7 +519,7 @@ class Header {
                 }
                 return mb_convert_encoding($str, $to, $from);
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             if (strstr($from, '-')) {
                 $from = str_replace('-', '', $from);
                 return $this->convertEncoding($str, $from, $to);
@@ -677,7 +690,7 @@ class Header {
                     $split_address = substr($split_address, 0, -1);
                 }
                 if (preg_match(
-                    '/^(?:(?P<name>.+)\s)?(?(name)<|<?)(?P<email>[^\s]+?)(?(name)>|>?)$/',
+                    '/^(?:(?P<name>.+)\s*)?(?(name)<|<?)(?P<email>[^\s]+?)(?(name)>|>?)$/',
                     $split_address,
                     $matches
                 )) {
@@ -722,7 +735,7 @@ class Header {
             if (is_string($list)) {
                 // $list = "<noreply@github.com>"
                 if (preg_match(
-                    '/^(?:(?P<name>.+)\s)?(?(name)<|<?)(?P<email>[^\s]+?)(?(name)>|>?)$/',
+                    '/^(?:(?P<name>.+)\s*)?(?(name)<|<?)(?P<email>[^\s]+?)(?(name)>|>?)$/',
                     $list,
                     $matches
                 )) {
@@ -775,8 +788,15 @@ class Header {
                 //     $address->personal = str_replace("'", "", $address->personal);
                 // }
 
+                // Quotes are just a delimiter of the quoted-string, they are not
+                // a part of the display name itself, so they have to be removed:
+                // From: "Tatiana Ivanova" <ti@example.org>
+                // https://datatracker.ietf.org/doc/html/rfc5322#section-3.2.4
+                $address->personal = \MailHelper::unquotePersonalName($address->personal);
+                
                 $personal_slices = explode(" ", $address->personal);
                 $address->personal = "";
+                $prev_slice = null;
                 foreach ($personal_slices as $slice) {
                     $personalParts = $this->mime_header_decode($slice);
 
@@ -791,7 +811,30 @@ class Header {
                         $personal = str_replace("'", "", $personal);
                     }
                     $personal = \MailHelper::decodeSubject($personal);
-                    $address->personal .= $personal . " ";
+
+                    if ($prev_slice !== null) {
+                        // A long name does not fit into a single encoded word, so the
+                        // sender splits it and folds the parts onto separate lines:
+                        // =?UTF-8?B?0KLRgNCw0LvQsNC70LXQu9C+INCi0YDQsNC70LA=?=
+                        //  =?UTF-8?B?0LvQtdC70L7QstC90LA=?=
+                        // According to RFC 2047 (6.2) the whitespace separating two
+                        // adjacent encoded words has to be ignored, otherwise an extra
+                        // space appears in the middle of the name.
+                        // We are doing it only when the preceding encoded word is long
+                        // enough to have been split because of the line length limit
+                        // (75 chars max per encoded word). Senders also encode names
+                        // word by word: "=?UTF-8?B?0JjQstCw0L0=?= =?UTF-8?B?0J/QtdGC?="
+                        // and in this case the space has to be preserved.
+                        $folded = \Str::endsWith($prev_slice, "?=")
+                            && \Str::startsWith($slice, "=?")
+                            && mb_strlen($prev_slice) >= 60;
+
+                        if (!$folded) {
+                            $address->personal .= " ";
+                        }
+                    }
+                    $address->personal .= $personal;
+                    $prev_slice = $slice;
                 }
                 $address->personal = trim(rtrim($address->personal));
             }

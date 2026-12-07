@@ -231,6 +231,9 @@ class ConversationsController extends Controller
         $prev_conversations = [];
         if ($customer) {
             $prev_conversations = $mailbox->conversations()
+                                    ->when($user->canSeeOnlyAssignedConversations(), function ($query) use ($user) {
+                                        return $query->where('conversations.user_id', $user->id);
+                                    })
                                     ->where('customer_id', $customer->id)
                                     ->where('id', '<>', $conversation->id)
                                     ->where('status', '!=', Conversation::STATUS_SPAM)
@@ -404,6 +407,7 @@ class ConversationsController extends Controller
         $conversation = new Conversation();
         $conversation->body = '';
         $conversation->mailbox = $mailbox;
+        $conversation->priority = Conversation::resolvePriority($request->query('priority'));
 
         $folder = $mailbox->folders()->where('type', Folder::TYPE_DRAFTS)->first();
 
@@ -420,6 +424,7 @@ class ConversationsController extends Controller
                 $subject = preg_replace('/^Fwd:/i', 'Re: ', $subject);
 
                 $thread = new Thread();
+                // Body is sanitized on output.
                 $thread->body = $orig_thread->body;
                 // If this is a forwarded message, try to fetch From
                 preg_match_all("/From:[^<\n]+<([^<\n]+)>/m", html_entity_decode(strip_tags($thread->body)), $m);
@@ -461,7 +466,8 @@ class ConversationsController extends Controller
 
         if ($request->get('body') && !$thread) {
             $thread = new Thread();
-            $thread->body = \Helper::stripDangerousTags($request->get('body'));
+            // Body is sanitized on output.
+            $thread->body = $request->get('body');
         }
 
         $conversation->subject = $subject;
@@ -482,7 +488,7 @@ class ConversationsController extends Controller
     /**
      * Clone conversation.
      */
-    public function cloneConversation(Request $request, $mailbox_id, $from_thread_id)
+    public function cloneConversation(Request $request, $mailbox_id, $from_thread_id, $token)
     {
         $mailbox = Mailbox::findOrFail($mailbox_id);
         $this->authorize('view', $mailbox);
@@ -494,6 +500,10 @@ class ConversationsController extends Controller
                 $orign_conv = $orig_thread->conversation;
                 $this->authorize('view', $orign_conv);
 
+                if (csrf_token() != $token) {
+                    \Session::flash('flash_error_floating', __('Not enough permissions'));
+                    return redirect()->away($orign_conv->url($orign_conv->folder_id));
+                }
 
 		        // $thread = $orig_thread->replicate();
 		        // $thread->id = '';
@@ -696,6 +706,30 @@ class ConversationsController extends Controller
                 }
                 break;
 
+            // Change conversation priority
+            case 'conversation_change_priority':
+                $conversation = Conversation::find($request->conversation_id);
+
+                if (!$conversation) {
+                    $response['msg'] = __('Conversation not found');
+                } elseif (!$user->can('update', $conversation)) {
+                    $response['msg'] = __('Not enough permissions');
+                } elseif (!array_key_exists((int)$request->priority, Conversation::getPriorityLevels())) {
+                    $response['msg'] = __('Not enough permissions');
+                }
+
+                if (!$response['msg']) {
+                    $conversation->changePriority((int)$request->priority, $user);
+
+                    $response['status'] = 'success';
+                    $response['priority'] = $conversation->getPriority();
+                    // Tooltip of the switcher.
+                    $response['title'] = __('Priority').': '.$conversation->getPriorityName();
+                    // Inline style of the buttons (empty if the level has no color).
+                    $response['style'] = Conversation::getPriorityButtonStyle($conversation->getPriorityColor());
+                }
+                break;
+
             // Send reply, new conversation, add note or forward
             case 'send_reply':
 
@@ -841,7 +875,7 @@ class ConversationsController extends Controller
                 }
 
                 // Check max. message size.
-                if (!$response['msg']) {
+                if (!$response['msg'] && !$is_note) {
 
                     $max_message_size = (int)config('app.max_message_size');
                     if ($max_message_size) {
@@ -853,13 +887,17 @@ class ConversationsController extends Controller
                         $attachments_ids = $this->decodeAttachmentsIds($attachments_ids);
 
                         if (count($attachments_ids)) {
-                            $attachments_to_check = Attachment::select('size')->whereIn('id', $attachments_ids)->get();
-                            foreach ($attachments_to_check as $attachment) {
+                            $attachments_query = Attachment::select('size')->whereIn('id', $attachments_ids);
+                            // Skip embedded images.
+                            if (!\Eventy::filter('attachments.embedded.check_size', false)) {
+                                $attachments_query->where('embedded', false);
+                            }
+                            foreach ($attachments_query->get() as $attachment) {
                                 $message_size += (int)$attachment->size;
                             }
                         }
 
-                        if ($message_size > $max_message_size*1024*1024) {
+                        if ($message_size*1.37 > $max_message_size*1024*1024) {
                             $response['msg'] = __('Message is too large — :info. Please shorten your message or remove some attachments.', ['info' => __('Max. Message Size').': '.$max_message_size.' MB']);
                         }
                     }
@@ -870,6 +908,18 @@ class ConversationsController extends Controller
                     // Get attachments info
                     // Delete removed attachments.
                     $attachments_info = $this->processReplyAttachments($request, $thread->id ?? null);
+
+                    // Forwarding and multi-recipient branches copy or re-bind attachments
+                    // by client-supplied ids, so accept only the attachments uploaded
+                    // by the current user or belonging to the draft being sent.
+                    $forward_attachments_ids = [];
+                    if ($is_forward || $is_multiple) {
+                        $forward_attachments_ids = $this->filterForwardAttachmentsIds(
+                            $attachments_info['attachments'],
+                            $user->id,
+                            $thread->id ?? null
+                        );
+                    }
 
                     // Determine redirect.
                     // Must be done before updating current conversation's status or assignee.
@@ -980,6 +1030,10 @@ class ConversationsController extends Controller
                     ) {
                         $conversation->closed_by_user_id = $user->id;
                         $conversation->closed_at = date('Y-m-d H:i:s');
+                    }
+
+                    if ($new || ($is_create && $conversation->isDraft())) {
+                        $conversation->priority = Conversation::resolvePriority($request->priority) ?? $conversation->priority;
                     }
 
                     // We need to set state, as it may have been a draft.
@@ -1110,7 +1164,7 @@ class ConversationsController extends Controller
                     $thread->created_by_user_id = auth()->user()->id;
                     $thread->edited_by_user_id = null;
                     $thread->edited_at = null;
-                    $thread->body = $body;
+                    $thread->body = (string)$body;
                     if ($is_create && !$is_multiple && count($to_array) > 1) {
                         $thread->setTo($to_array);
                     } else {
@@ -1188,6 +1242,29 @@ class ConversationsController extends Controller
                         $thread->from = $request->from_alias;
                     }
 
+                    // Chat conversation: the agent may choose to also send the reply
+                    // to the customer by email (if the customer has an email).
+                    if ($conversation->isChat() && config('app.chat_conversation_reply_by_email')) {
+                        $chat_email = '';
+                        if (!$is_note && !$is_forward && !$new
+                            && !empty($request->chat_send_email)
+                            && $conversation->customer
+                        ) {
+                            // Use the email selected in the form if it belongs to the customer.
+                            if ($to && $conversation->customer->hasEmail($to)) {
+                                $chat_email = \App\Email::sanitizeEmail($to);
+                            } else {
+                                $chat_email = $conversation->customer->getMainEmail();
+                            }
+                        }
+                        if ($chat_email) {
+                            $thread->setTo($chat_email);
+                            $thread->setMeta(Thread::META_CHAT_SEND_EMAIL, 1);
+                        } else {
+                            $thread->unsetMeta(Thread::META_CHAT_SEND_EMAIL);
+                        }
+                    }
+
                     \Eventy::action('thread.before_save_from_request', $thread, $request);
                     $thread->save();
 
@@ -1244,11 +1321,11 @@ class ConversationsController extends Controller
                         if ($is_forward) {
                             // Copy attachments for each thread.
                             if (count($forwarded_threads) > 1) {
-                                $attachments = Attachment::whereIn('id', $attachments_info['attachments'])->get();
+                                $attachments = Attachment::whereIn('id', $forward_attachments_ids)->get();
                             }
                             foreach ($forwarded_threads as $i => $forwarded_thread) {
                                 if ($i == 0) {
-                                    Attachment::whereIn('id', $attachments_info['attachments'])->update(['thread_id' => $forwarded_thread->id]);
+                                    Attachment::whereIn('id', $forward_attachments_ids)->update(['thread_id' => $forwarded_thread->id]);
                                 } else {
                                     foreach ($attachments as $attachment) {
                                         $attachment->duplicate($forwarded_thread->id);
@@ -1352,8 +1429,8 @@ class ConversationsController extends Controller
                             $thread_copy->push();
 
                             // Copy attachments.
-                            if (!empty($attachments_info['attachments'])) {
-                                $attachments = Attachment::whereIn('id', $attachments_info['attachments'])->get();
+                            if (!empty($forward_attachments_ids)) {
+                                $attachments = Attachment::whereIn('id', $forward_attachments_ids)->get();
                                 foreach ($attachments as $attachment) {
                                     $attachment->duplicate($thread_copy->id);
                                 }
@@ -1423,6 +1500,7 @@ class ConversationsController extends Controller
                 }
 
                 $conversation = null;
+                // Conversation does not exist yet.
                 $new = true;
                 if (!$response['msg'] && !empty($request->conversation_id)) {
                     $conversation = Conversation::find($request->conversation_id);
@@ -1433,6 +1511,7 @@ class ConversationsController extends Controller
                     }
                 }
 
+                // Draft saved from "New Conversation" page.
                 $is_create = false;
                 if (!empty($request->is_create)) {
                     $is_create = true;
@@ -1463,21 +1542,39 @@ class ConversationsController extends Controller
                 }
 
                 // To prevent creating draft after reply has been created.
+                // https://github.com/freescout-help-desk/freescout/issues/234
                 if (!$response['msg'] && $conversation) {
                     // Check if the last thread has same content as the new one.
                     $last_thread = $conversation->getLastThread([Thread::TYPE_MESSAGE, Thread::TYPE_NOTE]);
 
                     if ($last_thread
+                        && !$last_thread->isDraft()
                         && $last_thread->created_by_user_id == $user->id
                         && $last_thread->body == $request->body
                     ) {
                         //\Log::error("You've already sent this message just recently.");
-                        $response['msg'] = __("You've already sent this message just recently.");
+                        //$response['msg'] = __("You've already sent this message just recently.");
+
+                        // Reflash session data - otherwise on reply flash alert is not displayed
+                        $response['status'] = 'success';
+                        \Session::reflash();
+                        break;
                     }
+                }
+
+                // Make sure that conversation is in Draft state.
+                // https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-6ff4-3w2c-mjj8
+                if (!$response['msg']
+                    && $conversation
+                    && !$conversation->isDraft()
+                    && ($new || $is_create)
+                ) {
+                    $response['msg'] = __('Message has been already sent. Please discard this draft.');
                 }
 
                 // Validation is not needed on draft create, fields can be empty
 
+                // Update conversation data.
                 if (!$response['msg']) {
 
                     // Get attachments info
@@ -1541,6 +1638,7 @@ class ConversationsController extends Controller
                         $conversation->state = Conversation::STATE_DRAFT;
                         $conversation->status = $request->status;
                         $conversation->subject = $request->subject;
+                        $conversation->priority = Conversation::resolvePriority($request->priority) ?? $conversation->priority;
                         $conversation->setPreview($request->body);
                         if ($attachments_info['has_attachments']) {
                             $conversation->has_attachments = true;
@@ -1677,13 +1775,19 @@ class ConversationsController extends Controller
                 $thread = Thread::find($request->thread_id);
 
                 if (!$thread) {
-                    // Discarding nont saved yet draft
+                    // Discarding non saved yet draft.
                     $response['status'] = 'success';
 
                     // Discarding a new conversation being created from thread
                     if (!empty($request->from_thread_id)) {
                         $original_thread = Thread::find($request->from_thread_id);
-                        if ($original_thread && $original_thread->conversation_id) {
+                        // Redirect only if the user can view the original conversation,
+                        // otherwise existence and ID of the conversation would be disclosed.
+                        if ($original_thread
+                            && $original_thread->conversation_id
+                            && $original_thread->conversation
+                            && $user->can('view', $original_thread->conversation)
+                        ) {
                             // Open original conversation
                             $response['redirect_url'] = route('conversations.view', ['id' => $original_thread->conversation_id]);
                         }
@@ -1693,6 +1797,26 @@ class ConversationsController extends Controller
                 }
                 if (!$response['msg'] && !$user->can('view', $thread->conversation)) {
                     $response['msg'] = __('Not enough permissions');
+                }
+
+                // Draft conversation can be discarded only if it contains nothing
+                // but draft threads and is owned by the user (or user can delete conversations).
+                // Otherwise merged published threads could be destroyed along with the draft.
+                if (!$response['msg']
+                    && $thread->conversation->isDraft()
+                    && !$user->can('delete', $thread->conversation)
+                ) {
+                    if ($thread->conversation->created_by_user_id != $user->id
+                        // Conversation has non-draft messages.
+                        || $thread->conversation->threads()
+                            ->where(function ($query) {
+                                $query->where('state', '!=', Thread::STATE_DRAFT)
+                                    ->orWhereNull('state');
+                            })
+                            ->exists()
+                    ) {
+                        $response['msg'] = __('Not enough permissions');
+                    }
                 }
 
                 if (!$response['msg']) {
@@ -1734,7 +1858,7 @@ class ConversationsController extends Controller
                 }
                 break;
 
-            // Save draft (automatically or by click)
+            // Load thread draft.
             case 'load_draft':
                 $thread = Thread::find($request->thread_id);
                 if (!$thread) {
@@ -1766,7 +1890,7 @@ class ConversationsController extends Controller
                         'to'          => $thread->getToFirst(),
                         'cc'          => $thread->getCcArray(),
                         'bcc'         => $thread->getBccArray(),
-                        'body'        => $thread->body,
+                        'body'        => $thread->getCleanBody(),
                         'is_forward'  => (int)$thread->isForward(),
                         'attachments' => $attachments,
                     ];
@@ -1796,16 +1920,23 @@ class ConversationsController extends Controller
                                 foreach ($thread->attachments as $attachment) {
                                     if ($request->is_forwarding == 'true') {
                                         $attachment_copy = $attachment->duplicate();
+                                        if ($attachment_copy) {
+                                            // The copy is a fresh upload of the current user.
+                                            $attachment_copy->user_id = $user->id;
+                                            $attachment_copy->save();
+                                        }
                                     } else {
                                         $attachment_copy = $attachment;
                                     }
 
-                                    $attachments[] = [
-                                        'id'   => encrypt($attachment_copy->id),
-                                        'name' => $attachment_copy->file_name,
-                                        'size' => $attachment_copy->size,
-                                        'url'  => $attachment_copy->url(),
-                                    ];
+                                    if ($attachment_copy) {
+                                        $attachments[] = [
+                                            'id'   => encrypt($attachment_copy->id),
+                                            'name' => $attachment_copy->file_name,
+                                            'size' => $attachment_copy->size,
+                                            'url'  => $attachment_copy->url(),
+                                        ];
+                                    }
                                 }
                             }
                         }
@@ -1876,8 +2007,15 @@ class ConversationsController extends Controller
                     $response['msg'] = __('Not enough permissions');
                 }
 
-                if (!$response['msg'] && $target_customer && !$user->can('view', $target_customer)) {
-                    $response['msg'] = __('Not enough permissions');
+                // Allow to change customer when user creates a customer
+                // while changing conversation's customer
+                // and APP_LIMIT_USER_CUSTOMER_VISIBILITY is enabled.
+                if (session()->get('user_created_customer') == $target_customer->id) {
+                    session()->forget('user_created_customer');
+                } else {
+                    if (!$response['msg'] && $target_customer && !$user->can('view', $target_customer)) {
+                        $response['msg'] = __('Not enough permissions');
+                    }
                 }
 
                 if (!$response['msg']) {
@@ -1920,11 +2058,11 @@ class ConversationsController extends Controller
                 }
 
                 if (!$response['msg']) {
-                    $folder_id = $conversation->getCurrentFolder();
+                    $redirect_url = $this->getRedirectUrlAfterDelete($conversation, $user);
 
                     $conversation->deleteToFolder($user);
 
-                    $response['redirect_url'] = route('mailboxes.view.folder', ['id' => $conversation->mailbox_id, 'folder_id' => $folder_id]);
+                    $response['redirect_url'] = $redirect_url;
 
                     $response['status'] = 'success';
 
@@ -1942,7 +2080,7 @@ class ConversationsController extends Controller
                 }
 
                 if (!$response['msg']) {
-                    $folder_id = $conversation->getCurrentFolder();
+                    $redirect_url = $this->getRedirectUrlAfterDelete($conversation, $user);
                     $mailbox = $conversation->mailbox;
 
                     $conversation->deleteForever();
@@ -1950,7 +2088,7 @@ class ConversationsController extends Controller
                     // Recalculate only old and new folders
                     $mailbox->updateFoldersCounters();
 
-                    $response['redirect_url'] = route('mailboxes.view.folder', ['id' => $conversation->mailbox_id, 'folder_id' => $folder_id]);
+                    $response['redirect_url'] = $redirect_url;
 
                     $response['status'] = 'success';
 
@@ -2013,7 +2151,7 @@ class ConversationsController extends Controller
                 }
 
                 if (!$response['msg']) {
-                    $thread->body = \Helper::stripDangerousTags($thread->body);
+                    $thread->body = $thread->getCleanBody();
 
                     $data = [
                         'thread' => $thread,
@@ -2178,19 +2316,26 @@ class ConversationsController extends Controller
                 }
 
                 // Check access to the mailbox.
-                $folder = Folder::find($request->folder_id ?? '');
+                $mailbox = Mailbox::find($request->mailbox_id ?? '');
+                $folder = null;
 
-                if (!$folder) {
-                    $response['msg'] = __('Folder not found');
-                    return \Response::json($response);
-                }
-                if (!in_array($folder->type, [Folder::TYPE_SPAM, Folder::TYPE_DELETED])) {
-                    $response['msg'] = __('Folder not found');
-                    return \Response::json($response);
-                }
-                if (!$folder->mailbox->userHasAccess($user->id)) {
-                    $response['msg'] = __('Not enough permissions');
-                    return \Response::json($response);
+                if ($mailbox) {
+                    $folder = Folder::find($request->folder_id ?? '');
+
+                    if (!$folder || $folder->mailbox_id != $mailbox->id
+                        || !in_array($folder->type, [Folder::TYPE_SPAM, Folder::TYPE_DELETED])
+                    ) {
+                        $response['msg'] = __('Folder not found');
+                        return \Response::json($response);
+                    }
+                    if (!$mailbox->userHasAccess($user->id)) {
+                        $response['msg'] = __('Not enough permissions');
+                        return \Response::json($response);
+                    }
+                } else {
+                    // Virtual mailbox:
+                    // folder_id contains folder type and folders of this type
+                    // are emptied by the module in all mailboxes via the hook below.
                 }
 
                 $response = \Eventy::filter('conversations.empty_folder', $response, 
@@ -2237,6 +2382,10 @@ class ConversationsController extends Controller
 
             // Move conversation to another mailbox.
             case 'conversation_move':
+                // Support agents are allowed to move conversations to ANY mailbox,
+                // including mailboxes they don't have access to. This is how it works in FreeScout.
+                // Please do not create a security issue, as it will be closed.
+
                 $conversation = Conversation::find($request->conversation_id);
 
                 if (!$conversation) {
@@ -2294,6 +2443,10 @@ class ConversationsController extends Controller
                 if (!$response['msg'] && !$user->can('view', $conversation)) {
                     $response['msg'] = __('Not enough permissions');
                 }
+                // Only published conversations can be merged.
+                if (!$response['msg'] && !$conversation->isPublished()) {
+                    $response['msg'] = __('Not enough permissions');
+                }
 
                 if (!$response['msg'] && !empty($request->merge_conversation_id) && is_array($request->merge_conversation_id)) {
                     
@@ -2310,7 +2463,11 @@ class ConversationsController extends Controller
                                 break;
                             }
                         }
-                        if (!$response['msg'] && !$user->can('view', $merge_conversation)) {
+                        // The user has to be allowed to view merged conversation, and it must be published.
+                        if (!$response['msg']
+                            && (!$user->can('view', $merge_conversation)
+                                || !$merge_conversation->isPublished())
+                        ) {
                             $response['msg'] = __('Not enough permissions').': #'.$merge_conversation->number;
                             if ($sigle_conv) {
                                 break;
@@ -2424,6 +2581,35 @@ class ConversationsController extends Controller
                 }
                 break;
 
+            case 'conv_list':
+                $mailbox = Mailbox::find($request->mailbox_id);
+                $folder = null;
+
+                if (!$mailbox) {
+                    $response['msg'] = __('Mailbox not found');
+                } elseif (!$mailbox->userHasAccess($user->id)) {
+                    $response['msg'] = __('Action not authorized');
+                }
+
+                if (!$response['msg']) {
+                    $folder = $mailbox->getAssesibleFolders()->where('id', (int)$request->folder_id)->first();
+                    if (!$folder || !$user->can('view', $folder)) {
+                        $response['msg'] = __('Not enough permissions');
+                    }
+                }
+
+                if (!$response['msg']) {
+                    $conversations = Conversation::getConvList($user, $folder, (int)$request->offset);
+
+                    $response['html'] = \View::make('conversations/partials/conv_list')->with([
+                            //'folder'                  => $folder,
+                            'conversations'           => $conversations,
+                            'current_conversation_id' => (int)$request->conversation_id,
+                        ])->render();
+                    $response['status'] = 'success';
+                }
+                break;
+
             case 'retry_send':
                 $thread = Thread::find($request->thread_id);
 
@@ -2472,6 +2658,9 @@ class ConversationsController extends Controller
                         $conversation_id = (int)$request->conversation_id ?? 0;
 
                         $prev_conversations = $mailbox->conversations()
+                            ->when($user->canSeeOnlyAssignedConversations(), function ($query) use ($user) {
+                                return $query->where('conversations.user_id', $user->id);
+                            })
                             ->where('customer_id', $customer->id)
                             ->where('id', '<>', $conversation_id)
                             ->where('status', '!=', Conversation::STATUS_SPAM)
@@ -2692,6 +2881,9 @@ class ConversationsController extends Controller
 
         if ($conversation->customer_id) {
             $prev_conversations = $conversation->mailbox->conversations()
+                                    ->when($user->canSeeOnlyAssignedConversations(), function ($query) use ($user) {
+                                        return $query->where('conversations.user_id', $user->id);
+                                    })
                                     ->where('customer_id', $conversation->customer_id)
                                     ->where('id', '<>', $conversation->id)
                                     ->where('status', '!=', Conversation::STATUS_SPAM)
@@ -2825,6 +3017,20 @@ class ConversationsController extends Controller
     }
 
     /**
+     * Where to go after deleting a conversation.
+     * Follows the user's "after send" setting, as changing the status does: "Next active conversation" opens it,
+     * anything else shows the folder. Must be called before the conversation is deleted.
+     */
+    public function getRedirectUrlAfterDelete($conversation, $user)
+    {
+        if ($conversation->mailbox->getUserSettings($user->id)->after_send == MailboxUser::AFTER_SEND_NEXT) {
+            return $conversation->urlNext(Conversation::getFolderParam(), Conversation::STATUS_ACTIVE, true);
+        }
+
+        return route('mailboxes.view.folder', ['id' => $conversation->mailbox_id, 'folder_id' => $conversation->getCurrentFolder()]);
+    }
+
+    /**
      * Upload files and images.
      */
     public function upload(Request $request)
@@ -2893,10 +3099,11 @@ class ConversationsController extends Controller
             $response['msg'] = __('Not enough permissions');
         }
 
+        // Check access to the folder already includes checking access to mailbox.
         // We should not use mailbox_id from the request, as it can be changed.
-        if (!$response['msg'] && !$user->can('view', $folder->mailbox)) {
-            $response['msg'] = __('Not enough permissions');
-        }
+        // if (!$response['msg'] && !$user->can('view', $folder->mailbox)) {
+        //     $response['msg'] = __('Not enough permissions');
+        // }
 
         if (!$response['msg']) {
             $query_conversations = Conversation::getQueryByFolder($folder, $user->id);
@@ -2914,6 +3121,7 @@ class ConversationsController extends Controller
             'folder'        => $folder,
             'conversations' => $conversations,
             'params'        => $request->params ?? [],
+            'is_ajax'       => true,
         ])->render();
 
         return $response;
@@ -2939,7 +3147,14 @@ class ConversationsController extends Controller
         // Modify filters is needed.
         if (!empty($filters['customer'])) {
             // Get customer name.
-            $filters_data['customer'] = Customer::find($filters['customer']);
+            // The customer is shown in the filter only if the user is allowed to view it
+            // (Customer Visibility setting).
+            $filters_customer = Customer::find($filters['customer']);
+            if ($filters_customer && $user->can('view', $filters_customer)) {
+                $filters_data['customer'] = $filters_customer;
+            } else {
+                unset($filters['customer']);
+            }
         }
         //$filters = \Eventy::filter('search.filters', $filters, $filters_data, $mode, $q);
         if ($user->canSeeOnlyAssignedConversations()) {
@@ -3100,7 +3315,15 @@ class ConversationsController extends Controller
                     break;
                 case 'status':
                 case 'state':
+                case 'priority':
                     if (!is_array($value)) {
+                        unset($filters[$filter]);
+                    }
+                    break;
+                case 'company':
+                case 'country':
+                case 'city':
+                    if (!is_string($value)) {
                         unset($filters[$filter]);
                     }
                     break;
@@ -3177,6 +3400,24 @@ class ConversationsController extends Controller
             $query_customers->whereIn('conversations.mailbox_id', $mailbox_ids);
         }
 
+        // if (!empty($filters['company']) && is_string($filters['company'])) {
+        //     $company_like = '%'.mb_strtolower(trim($filters['company'])).'%';
+        //     $query_customers->where('customers.company', \Helper::isPgSql() ? 'ilike' : 'like', $company_like);
+        // }
+
+        if (!empty($filters['company']) && is_string($filters['company'])) {
+            Customer::applyCompanyExactFilter($query_customers, $filters['company']);
+        }
+
+        if (!empty($filters['country']) && is_string($filters['country'])) {
+            $query_customers->where('customers.country', '=', strtoupper(trim($filters['country'])));
+        }
+
+        if (!empty($filters['city']) && is_string($filters['city'])) {
+            $city_like = '%'.mb_strtolower(trim($filters['city'])).'%';
+            $query_customers->where('customers.city', \Helper::isPgSql() ? 'ilike' : 'like', $city_like);
+        }
+
         $query_customers = \Eventy::filter('search.customers.apply_filters', $query_customers, $filters, $q);
 
         return $query_customers->paginate(50);
@@ -3214,6 +3455,7 @@ class ConversationsController extends Controller
             'conversations' => $conversations,
             'params' => $request->params ?? [],
             'conversations_filter' => $request->filter['f'] ?? $request->filter ?? [],
+            'is_ajax' => true,
         ])->render();
 
         return $response;
@@ -3292,6 +3534,36 @@ class ConversationsController extends Controller
         ];
     }
 
+    /**
+     * Leave only the attachments which can be safely copied or bound to a new thread
+     * when forwarding or sending to multiple recipients: fresh uploads of the user
+     * and attachments of the draft thread being sent.
+     */
+    protected function filterForwardAttachmentsIds($attachments_ids, $user_id, $thread_id = null)
+    {
+        if (empty($attachments_ids)) {
+            return [];
+        }
+
+        $allowed_ids = [];
+
+        $attachments = Attachment::select('id', 'thread_id', 'user_id')
+            ->whereIn('id', $attachments_ids)
+            ->get();
+
+        foreach ($attachments as $attachment) {
+            if ($attachment->thread_id) {
+                if ($thread_id && (int)$attachment->thread_id == (int)$thread_id) {
+                    $allowed_ids[] = $attachment->id;
+                }
+            } elseif ($attachment->user_id && (int)$attachment->user_id == (int)$user_id) {
+                $allowed_ids[] = $attachment->id;
+            }
+        }
+
+        return $allowed_ids;
+    }
+
     public function decodeAttachmentsIds($attachments_list)
     {
         foreach ($attachments_list as $i => $attachment_id) {
@@ -3317,12 +3589,15 @@ class ConversationsController extends Controller
             abort(404);
         }
 
-        if ($thread->created_by_user_id != \Auth::id()) {
+        $conversation = $thread->conversation;
+
+        // Only messages sent by this user can be undone. Line items (merge, move, status
+        // change records) are created by the user too but are not messages.
+        if ($thread->created_by_user_id != \Auth::id() || $thread->type == Thread::TYPE_LINEITEM) {
             \Session::flash('flash_error_floating', __('Sending can not be undone'));
             return redirect()->away($conversation->url($conversation->folder_id));
         }
 
-        $conversation = $thread->conversation;
         $this->authorize('view', $conversation);
 
         if (csrf_token() != $token) {
@@ -3333,6 +3608,20 @@ class ConversationsController extends Controller
 
         // Check undo timeout
         if ($thread->created_at->diffInSeconds(now()) > Conversation::UNDO_TIMOUT) {
+            \Session::flash('flash_error_floating', __('Sending can not be undone'));
+            return redirect()->away($conversation->url($conversation->folder_id));
+        }
+
+        // Undoing the first message turns the conversation back into a draft. Refuse it if other
+        // published messages have been added in the meantime (for example by a merge): they would
+        // end up in a draft and be deleted forever when the draft is discarded.
+        if ($thread->first
+            && $conversation->threads()
+                ->whereIn('type', [Thread::TYPE_CUSTOMER, Thread::TYPE_MESSAGE, Thread::TYPE_NOTE])
+                ->where('state', '!=', Thread::STATE_DRAFT)
+                ->where('id', '<>', $thread->id)
+                ->exists()
+        ) {
             \Session::flash('flash_error_floating', __('Sending can not be undone'));
             return redirect()->away($conversation->url($conversation->folder_id));
         }
@@ -3354,6 +3643,28 @@ class ConversationsController extends Controller
             }
         }
 
+        // Cancel the delayed conversation.user_replied / conversation.created_by_user
+        // action of this thread (see Helper::backgroundAction()), otherwise listeners
+        // of the action will be triggered for the reply which has not been sent.
+        $trigger_jobs_to_cancel = \App\Job::where('queue', 'default')
+            ->whereNull('reserved_at')
+            ->where('payload', 'like', '{"displayName":"App%Jobs%TriggerAction"%')
+            ->where(function ($query) {
+                $query->where('payload', 'like', '%conversation.user_replied%')
+                    ->orWhere('payload', 'like', '%conversation.created_by_user%');
+            })
+            ->get();
+
+        foreach ($trigger_jobs_to_cancel as $job) {
+            if (!in_array(\App\Job::getTriggerActionName($job->getPayloadDecoded()), ['conversation.user_replied', 'conversation.created_by_user'])) {
+                continue;
+            }
+            $job_thread = $job->getTriggerActionThread();
+            if ($job_thread && $job_thread->id == $thread->id) {
+                $job->delete();
+            }
+        }
+
         // Get penultimate reply
         $last_thread = $conversation->threads()
             ->where('id', '<>', $thread->id)
@@ -3365,8 +3676,8 @@ class ConversationsController extends Controller
 
         // Restore conversation data from penultimate thread
         if ($last_thread) {
-            $conversation->setCc($last_thread->cc);
-            $conversation->setBcc($last_thread->bcc);
+            $conversation->setCc($last_thread->getCcArray());
+            $conversation->setBcc($last_thread->getBccArray());
             $conversation->last_reply_at = $last_thread->created_at;
             $conversation->last_reply_from = $last_thread->source_via;
             $conversation->user_updated_at = date('Y-m-d H:i:s');
@@ -3388,6 +3699,15 @@ class ConversationsController extends Controller
         // No need to remove notifications, as they won't work if conversation does not exist.
         if ($thread->isForward()) {
             $forwarded_conversation = $thread->getForwardChildConversation();
+            // Do not allow to undo (remove) forwarded conversation is someone
+            // merged into it some other conversation during the UNDO period.
+            if ($forwarded_conversation
+                && $forwarded_conversation->threads()
+                    ->whereIn('type', [Thread::TYPE_CUSTOMER, Thread::TYPE_MESSAGE, Thread::TYPE_NOTE])
+                    ->count() > 1
+            ) {
+                $forwarded_conversation = null;
+            }
             if ($forwarded_conversation) {
                 $forwarded_conversation->threads()->delete();
                 // todo: maybe perform soft delete of the conversation.
@@ -3444,6 +3764,12 @@ class ConversationsController extends Controller
             // Try to get customer by email.
             $customer = Customer::getByEmail($request->to_email);
             if ($customer) {
+                if (!$user->can('view', $customer)) {
+                    return [
+                        'status' => 'error',
+                        'msg' => __('Inaccessible customer'),
+                    ];
+                }
                 $customer_email = $request->to_email;
             }
         }
@@ -3452,6 +3778,12 @@ class ConversationsController extends Controller
         if (!$customer && $request_phone) {
             $customer = Customer::findByPhone($request_phone);
             if ($customer) {
+                if (!$user->can('view', $customer)) {
+                    return [
+                        'status' => 'error',
+                        'msg' => __('Inaccessible customer'),
+                    ];
+                }
                 $customer_email = $customer->getMainEmail();
             }
         }

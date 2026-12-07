@@ -68,3 +68,9 @@
     @filter('dashboard.after', '')
 </div>
 @endsection
+
+
+@section('javascript')
+    @parent
+    initDashboard();
+@endsection

@@ -18,7 +18,7 @@ return [
     | or any other location as required by the application or its packages.
     */
 
-    'version' => '1.8.240',
+    'version' => '1.8.254',
 
     /*
     |--------------------------------------------------------------------------
@@ -318,10 +318,11 @@ return [
     | to avoid sending multiple duplicate emails to other recipients.
     |
     | https://github.com/freescout-helpdesk/freescout/issues/870#issuecomment-786477909
+    | https://github.com/freescout-help-desk/freescout/issues/5666
     |
     |-------------------------------------------------------------------------
     */
-    'no_retry_mail_errors'    => env('APP_NO_RETRY_MAIL_ERRORS', '(no valid recipients|does not comply with RFC|message file too big|malformed address)'),
+    'no_retry_mail_errors'    => env('APP_NO_RETRY_MAIL_ERRORS', '(no valid recipients|does not comply with RFC|message file too big|malformed address|message size|message too large|size exceeded)'),
 
     /*
     |--------------------------------------------------------------------------
@@ -365,6 +366,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Open links in a new browser tab.
+    |
+    | If enabled, the following links get target="_blank":
+    | - conversations in Search results,
+    | - all links inside conversations (not only external ones).
+    |-------------------------------------------------------------------------
+    */
+    'open_links_in_new_tab'    => env('APP_OPEN_LINKS_IN_NEW_TAB', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Use date from mail header on fetching.
     |
     |-------------------------------------------------------------------------
@@ -391,6 +403,16 @@ return [
     */
     'fetching_bunch_size'    => env('APP_FETCHING_BUNCH_SIZE', 100),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Do not save attachments which are identical to attachments
+    | already received in the conversation.
+    | https://github.com/freescout-help-desk/freescout/issues/5311
+    |
+    |-------------------------------------------------------------------------
+    */
+    'fetch_skip_duplicate_attachments'    => env('APP_FETCH_SKIP_DUPLICATE_ATTACHMENTS', false),
+
      /*
     |--------------------------------------------------------------------------
     | Dashboard path.
@@ -398,6 +420,35 @@ return [
     |-------------------------------------------------------------------------
     */
     'dashboard_path'    => env('APP_DASHBOARD_PATH', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Conversation priority levels.
+    |
+    | Comma-separated list of "key:Name" or "key:Name:color" items.
+    | Key is a number from 1 to 255 (it is stored in the conversations table,
+    | so do not change the key of a level which is already in use),
+    | color is an optional hex color without "#".
+    | Example: "1:Low,2:Normal,3:High:f0ad4e,4:Urgent:d9534f"
+    |-------------------------------------------------------------------------
+    */
+    'priorities'        => env('APP_PRIORITIES', '1:Low:b8c2cc,2:Normal,3:High:d9770a,4:Urgent:d9534f'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Key of the priority level which is used for the conversations
+    | without the priority set. If the level does not exist,
+    | the first level from the list is used.
+    |-------------------------------------------------------------------------
+    */
+    'priority_default'  => env('APP_PRIORITY_DEFAULT', 2),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Show "Also send reply to customer by email" when replying to chat conversations.
+    |-------------------------------------------------------------------------
+    */
+    'chat_conversation_reply_by_email'  => env('APP_CHAT_CONVERSATION_REPLY_BY_EMAIL', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -455,9 +506,9 @@ return [
     |-------------------------------------------------------------------------
     */
     // Should be set for curl and Guzzle.
-    'curl_timeout'         => env('APP_CURL_TIMEOUT', 40),
+    'curl_timeout'         => (int)env('APP_CURL_TIMEOUT', 40),
     // Should be set for Guzzle. Curl has default CURLOPT_CONNECTTIMEOUT=30 sec.
-    'curl_connect_timeout' => env('APP_CURL_CONNECTION_TIMEOUT', 30),
+    'curl_connect_timeout' => (int)env('APP_CURL_CONNECTION_TIMEOUT', 30),
     // CloudFlare may block requests without user agent.
     // Need to be set for curl. Guzzle sends it's own user agent: GuzzleHttp/6.3.3 curl/7.58.0 PHP/8.2.5
     'curl_user_agent'      => env('APP_CURL_USER_AGENT', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 7_1_4) AppleWebKit/603.26 (KHTML, like Gecko) Chrome/55.0.3544.220 Safari/534'),
@@ -490,6 +541,23 @@ return [
     |-------------------------------------------------------------------------
     */
     'update_folder_counters_in_background'    => env('APP_UPDATE_FOLDER_COUNTERS_IN_BACKGROUND', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Real-time updates (Polycast)
+    |--------------------------------------------------------------------------
+    | Every open browser tab sends a polling request to /polycast/receive.
+    |
+    | polycast_enabled: set to false to completely disable real-time updates
+    | (no /polycast/connect and /polycast/receive requests are sent).
+    | polycast_polling: polling interval in seconds (minimum 1).
+    | polycast_pause_hidden: do not poll while the browser tab is hidden.
+    | Browser notifications for hidden tabs are delayed until the tab is shown again.
+    |-------------------------------------------------------------------------
+    */
+    'polycast_enabled'      => env('APP_POLYCAST_ENABLED', true),
+    'polycast_polling'      => env('APP_POLYCAST_POLLING', 5),
+    'polycast_pause_hidden' => env('APP_POLYCAST_PAUSE_HIDDEN', false),
 
     /*
     |--------------------------------------------------------------------------

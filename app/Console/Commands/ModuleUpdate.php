@@ -51,7 +51,7 @@ class ModuleUpdate extends Command
         
         $modules_directory = \WpApi::getModules();
         if (\WpApi::$lastError) {
-            $this->error(__('Error occurred').': '.$lastError['message'].' ('.$lastError['code'].')');
+            $this->error(__('Error occurred').': '.\WpApi::$lastError['message'].' ('.\WpApi::$lastError['code'].')');
             return;
         }
 
@@ -103,6 +103,13 @@ class ModuleUpdate extends Command
                 continue;
             }
 
+            // Update single module.
+            if ($module_alias && $module->getAlias() != $module_alias) {
+                continue;
+            }
+
+            $found = true;
+
             // Get the URL for the latest version of the module
             $latest_version_number_url = $module->get('latestVersionUrl');
             if (! $latest_version_number_url) {
@@ -117,7 +124,7 @@ class ModuleUpdate extends Command
                 $response = $client->request('GET', $latest_version_number_url, \Helper::setGuzzleDefaultOptions());
 
                 // Get the latest version number from the response body
-                $latest_version = trim((string) $response->getBody());
+                $latest_version = \App\Module::parseLatestVersion((string) $response->getBody());
 
                 if (empty($latest_version)) {
                     continue;

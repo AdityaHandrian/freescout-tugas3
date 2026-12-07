@@ -201,6 +201,17 @@ class Client {
             $this->setAccountConfig($key, $config, $default_config);
         }
 
+        // Timeout is set globally via IMAP_TIMEOUT (imap.options.timeout).
+        // It has to be applied unconditionally after the account config has been
+        // loaded: the account config always contains a default "timeout" value
+        // (from the library config), so checking whether it is set would make
+        // IMAP_TIMEOUT ignored.
+        // https://github.com/freescout-help-desk/freescout/issues/5731
+        $timeout = (int)ClientManager::get('options.timeout');
+        if ($timeout > 0) {
+            $this->timeout = $timeout;
+        }
+
         return $this;
     }
 
@@ -402,8 +413,16 @@ class Client {
      * @return $this
      */
     public function disconnect(): Client {
-        if ($this->isConnected() && $this->connection !== false) {
-            $this->connection->logout();
+        // Do not use isConnected() here: it sends NOOP over the socket and on
+        // a dead stream throws "no response" after another full timeout.
+        // logout() itself is safe for dead and already closed streams.
+        // https://github.com/freescout-help-desk/freescout/issues/5724
+        if ($this->connection) {
+            try {
+                $this->connection->logout();
+            } catch (\Throwable $e) {
+                // Nothing to do: the connection is gone anyway.
+            }
         }
         $this->active_folder = null;
 
@@ -553,8 +572,26 @@ class Client {
             return true;
         }
         $this->checkConnection();
-        $this->active_folder = $folder_path;
-        return $this->connection->selectFolder($folder_path);
+
+        // Remember the folder only after it has actually been selected.
+        // Otherwise a rejected SELECT (NO/BAD, which the protocol reports as
+        // "false", not as an exception) leaves the session without a selected
+        // folder while later openFolder() calls return early as the folder
+        // "is already open", and the following commands are rejected with
+        // "BAD UID SEARCH not allowed now".
+        // https://github.com/freescout-help-desk/freescout/issues/5786
+        $this->active_folder = null;
+
+        $result = $this->connection->selectFolder($folder_path);
+        if ($result === false) {
+            // The rejection may be temporary, try once more.
+            $result = $this->connection->selectFolder($folder_path);
+        }
+        if ($result !== false) {
+            $this->active_folder = $folder_path;
+        }
+
+        return $result;
     }
 
     /**
@@ -747,4 +784,30 @@ class Client {
 
         throw new MaskNotFoundException("Unknown mask provided: ".$mask);
     }
+
+    /**
+     * Returns all of the IMAP errors that have occurred
+     *
+     * @return array
+     */
+    public function getErrors() {
+        $last_error = $this->getLastError();
+
+        if ($last_error) {
+            return [$last_error];
+        } else {
+            return [];
+        }
+    }
+
+    /**
+     * Gets the last IMAP error that occurred during this page request
+     */
+    public function getLastError() {
+        if ($this->connection && method_exists($this->connection, 'getLastError')) {
+            return $this->connection->getLastError();
+        }
+        return '';
+    }
+
 }

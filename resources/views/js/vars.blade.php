@@ -30,6 +30,7 @@ var LangMessages = {
             {{-- Add here strings which you need to be translated in JS--}}
             "ajax_error": "{{ __("Error occurred. Please check your internet connection and try again.") }}",
             "error_occurred": "{{ __("Error occurred. Please try again later.") }}",
+            "file_too_large": "{{ __("File :name is too large. Maximum file size: :max_size.") }}",
             "error_occurred_updating": "{{ __('Error occurred. Please try again or try another :%a_start%update method:%a_end%', ['%a_start%' => '<a href="'.config('app.freescout_url').'/docs/update/" target="_blank">', '%a_end%' => '</a>']) }}",
             "upload_attachments": "{{ __("Upload Attachments") }}",
             "saved_replies": "{{ __("Saved Replies") }}",
@@ -73,6 +74,7 @@ var LangMessages = {
             "confirm_delete_module": "{{ __("Delete this module?") }}",
             "confirm_update": "{{ __("Please backup application files and database before you continue.") }}",
             "remove_format": "{{ __("Remove Formatting") }}",
+            "paste_as_plain_text": "{{ __("Paste as Plain Text") }}",
             "list": "{{ __("List") }}",
             "add_lower": "{{ __("add") }}",
             "user_viewing": "{{ __(":user is viewing") }}",

@@ -52,18 +52,22 @@ class SystemController extends Controller
 
         // Check if cache files are writable.
         $non_writable_cache_file = '';
-        if (function_exists('shell_exec')) {
-            $non_writable_cache_file = \Helper::shellExec('find '.base_path('storage/framework/cache/data/').' -type f | xargs -I {} sh -c \'[ ! -w "{}" ] && echo {}\' 2>&1 | head -n 1');
-            if ($non_writable_cache_file === false) {
-                $non_writable_cache_file = 'Could not execute command via shell_exec()';
-            } else {
-                $non_writable_cache_file = trim($non_writable_cache_file ?? '');
-                // Leave only one line (in case head -n 1 does not work)
-                $non_writable_cache_file = preg_replace("#[\r\n].+#m", '', $non_writable_cache_file);
-                if (!strstr($non_writable_cache_file, base_path('storage/framework/cache/data/'))) {
-                    $non_writable_cache_file = '';
+        try {
+            $cache_files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator(base_path('storage/framework/cache/data/'), \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::LEAVES_ONLY,
+                // Skip unreadable subfolders instead of aborting the scan.
+                \RecursiveIteratorIterator::CATCH_GET_CHILD
+            );
+            // Iterator does not load all the files into memory, but checks them one-by-one.
+            foreach ($cache_files as $cache_file) {
+                if ($cache_file->isFile() && !$cache_file->isWritable()) {
+                    $non_writable_cache_file = $cache_file->getPathname();
+                    break;
                 }
             }
+        } catch (\Throwable $e) {
+            // Missing or unreadable folder: reported by the folder permission check.
         }
         
 
@@ -101,7 +105,9 @@ class SystemController extends Controller
                 $running_commands = 0;
 
                 try {
-                    $ps_output = \Helper::shellExec("ps auxww | grep '{$command_identifier}'");
+                    // Avoid memory statistics, which are unavailable with systemd ProcSubset=pid.
+                    // Fall back for ps implementations without support for these options.
+                    $ps_output = \Helper::shellExec("(ps -eww -o user,pid,args 2>/dev/null || ps auxww) | grep '{$command_identifier}'");
 
                     if ($ps_output === false) {
                         $commands[] = [
@@ -170,7 +176,7 @@ class SystemController extends Controller
             $date_text = '?';
             $last_successful_run = Option::get($option_name.'_last_successful_run');
             if ($last_successful_run) {
-                $date_ = Carbon::createFromTimestamp($last_successful_run);
+                $date = Carbon::createFromTimestamp($last_successful_run);
                 $date_text = User::dateFormat($date);
             }
             $status_texts[] = __h('Last successful run:').' '.htmlspecialchars($date_text);
@@ -346,8 +352,8 @@ class SystemController extends Controller
 
                     // Artisan::output()
                 } catch (\Exception $e) {
-                    $response['msg'] = __('Error occurred. Please try again or try another :%a_start%update method:%a_end%', ['%a_start%' => '<a href="'.config('app.freescout_url').'/docs/update/" target="_blank">', '%a_end%' => '</a>']);
-                    $response['msg'] .= '<br/><br/>'.$e->getMessage();
+                    $response['msg'] = __('Error occurred. Please try again or try another :%a_start%update method:%a_end%', ['%a_start%' => '[', '%a_end%' => ']('.config('app.freescout_url').')']);
+                    $response['msg'] .= "\n".$e->getMessage();
 
                     \Helper::logException($e);
                 }

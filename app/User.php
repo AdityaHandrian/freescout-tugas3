@@ -84,7 +84,7 @@ class User extends Authenticatable
     /**
      * User permissions.
      * Core permissions have IDs below 100.
-     * Permissions in custom modules should use IDs above 1000.
+     * Permissions in custom modules should use string IDs: "modulealias.permission"
      */
     const PERM_DELETE_CONVERSATIONS = 1;
     const PERM_EDIT_CONVERSATIONS   = 2;
@@ -105,6 +105,7 @@ class User extends Authenticatable
 
     const WEBSITE_NOTIFICATIONS_PAGE_SIZE = 25;
     const WEBSITE_NOTIFICATIONS_PAGE_PARAM = 'wp_page';
+    const WEBSITE_NOTIFICATIONS_CACHE_MINUTES = 60;
 
     /**
      * The attributes that are not mass assignable.
@@ -232,7 +233,7 @@ class User extends Authenticatable
      */
     public function getFullName()
     {
-        return \Eventy::filter('user.full_name', $this->first_name.' '.$this->last_name, $this);
+        return \Eventy::filter('user.full_name', trim($this->first_name.' '.$this->last_name), $this);
     }
 
     /**
@@ -335,12 +336,23 @@ class User extends Authenticatable
         if ($this->isAdmin()) {
             return Mailbox::pluck('id')->toArray();
         } else {
-            return $this->mailboxes()->pluck('mailboxes.id')->toArray();
+            $mailboxes = $this->mailboxes()->pluck('mailboxes.meta', 'mailboxes.id');
+            // Exclude archived mailboxes.
+            return $mailboxes->filter(function ($meta) {
+                $meta = json_decode($meta ?? '', true);
+                if (!isset($meta[Mailbox::META_STATE])) {
+                    return true;
+                }
+                return $meta[Mailbox::META_STATE] == Mailbox::STATE_ACTIVE;
+            })->keys()->toArray();
         }
     }
 
     public function hasAccessToMailbox($mailbox_id)
     {
+        if ($this->isAdmin()) {
+            return true;
+        }
         $ids = $this->mailboxesIdsCanView();
         return in_array($mailbox_id, $ids);
     }
@@ -725,11 +737,11 @@ class User extends Authenticatable
         if ($this->invite_state == self::INVITE_STATE_ACTIVATED) {
             return false;
         }
-        // We are using remember_token as a hash for invite
-        if (!$this->invite_hash) {
-            $this->setInviteHash();
-            $this->save();
-        }
+        // Rotate the invite hash on every send, so that links from
+        // previously sent invitations stop working.
+        // We are using remember_token as a hash for invite.
+        $this->setInviteHash();
+        $this->save();
 
         try {
             \App\Misc\Mail::setSystemMailDriver();
@@ -862,11 +874,15 @@ class User extends Authenticatable
             // Get from cache
             $user = $this;
 
-            return \Cache::rememberForever('user_web_notifications_'.$user->id, function () use ($user) {
+            // The cache contains rendered HTML which depends on the access of the user
+            // to the conversations. It is cleared explicitly whenever the access may change
+            // (see clearWebsiteNotificationsCacheForUsers() callers), the TTL is a safety net
+            // for access changes made by third-party code.
+            return \Cache::remember('user_web_notifications_'.$user->id, self::WEBSITE_NOTIFICATIONS_CACHE_MINUTES, function () use ($user) {
                 $notifications = $user->getWebsiteNotifications();
 
                 $info = [
-                    'data'          => WebsiteNotification::fetchNotificationsData($notifications),
+                    'data'          => WebsiteNotification::fetchNotificationsData($notifications, $this),
                     'notifications' => $notifications,
                     'unread_count'  => $user->unreadNotifications()->count(),
                 ];
@@ -879,7 +895,7 @@ class User extends Authenticatable
             $notifications = $this->getWebsiteNotifications();
 
             $info = [
-                'data'          => WebsiteNotification::fetchNotificationsData($notifications),
+                'data'          => WebsiteNotification::fetchNotificationsData($notifications, $this),
                 'notifications' => $notifications,
                 'unread_count'  => $this->unreadNotifications()->count(),
             ];
@@ -891,6 +907,25 @@ class User extends Authenticatable
     public function clearWebsiteNotificationsCache()
     {
         \Cache::forget('user_web_notifications_'.$this->id);
+    }
+
+    /**
+     * Clear website notifications cache of several users.
+     * Must be called when access of the users to conversations may change
+     * (mailbox access revoked, role or permissions changed, etc).
+     *
+     * @param array|\Illuminate\Support\Collection $user_ids
+     */
+    public static function clearWebsiteNotificationsCacheForUsers($user_ids)
+    {
+        if ($user_ids instanceof \Illuminate\Support\Collection) {
+            $user_ids = $user_ids->all();
+        }
+        foreach (array_unique((array) $user_ids) as $user_id) {
+            if ($user_id) {
+                \Cache::forget('user_web_notifications_'.$user_id);
+            }
+        }
     }
 
     public function getPhotoUrl($default_if_empty = true)
@@ -929,7 +964,8 @@ class User extends Authenticatable
         }
 
         $file_name = md5(Hash::make($this->id)).'.jpg';
-        $dest_path = Storage::path(self::PHOTO_DIRECTORY.DIRECTORY_SEPARATOR.$file_name);
+        $storage_path = self::PHOTO_DIRECTORY.DIRECTORY_SEPARATOR.$file_name;
+        $dest_path = Storage::disk('local')->path($storage_path);
 
         $dest_dir = pathinfo($dest_path, PATHINFO_DIRNAME);
         if (!file_exists($dest_dir)) {
@@ -945,6 +981,8 @@ class User extends Authenticatable
         // $photo_url = $request->file('photo_url')->storeAs(
         //     User::PHOTO_DIRECTORY, !Hash::make($user->id).'.jpg'
         // );
+
+        $file_name = \Eventy::filter('user.save_photo', $file_name, $this, $dest_path, $storage_path);
 
         return $file_name;
     }
@@ -1036,7 +1074,10 @@ class User extends Authenticatable
      */
     public static function getSuperAdmin()
     {
-        return self::nonDeleted()->where('role', self::ROLE_ADMIN)->first();
+        return self::nonDeleted()
+            ->where('role', self::ROLE_ADMIN)
+            ->orderBy('id')
+            ->first();
     }
 
     /**
@@ -1224,10 +1265,21 @@ class User extends Authenticatable
         }
     }
 
+    /**
+     * Get the secret used to sign mobile app auth tokens.
+     * The remember token is a part of the key, so the auth tokens
+     * are revoked when the remember token is cycled (user logout,
+     * "Logout all users" tool), in addition to a password change.
+     */
+    public function getAuthTokenKey()
+    {
+        return config('app.key').$this->password.$this->remember_token;
+    }
+
     public function getAuthToken()
     {
         $expiry = time()+2592000;
-        $hash = hash_hmac('sha256', $this->id.':'.$expiry, config('app.key').$this->password);
+        $hash = hash_hmac('sha256', $this->id.':'.$expiry, $this->getAuthTokenKey());
 
         return urlencode(base64_encode($this->id.':'.$expiry.':'.$hash));
     }
@@ -1349,7 +1401,7 @@ class User extends Authenticatable
 
     public function canSeeOnlyAssignedConversations()
     {
-        return $this->hasManageMailboxPermission(0, Mailbox::ACCESS_PERM_ASSIGNED);
+        return !$this->isAdmin() && $this->hasManageMailboxPermission(0, Mailbox::ACCESS_PERM_ASSIGNED);
     }
 
     public function deleteUser($auth_user, $assign_user)
@@ -1432,6 +1484,7 @@ class User extends Authenticatable
         // Disconnect user from mailboxes.
         $this->mailboxes()->sync([]);
         $this->folders()->delete();
+        $this->clearWebsiteNotificationsCache();
 
         $this->status = \App\User::STATUS_DELETED;
         // Update email.

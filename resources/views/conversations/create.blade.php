@@ -216,6 +216,17 @@
                                     @include('partials/field_error', ['field'=>'subject'])
                                 </div>
                             </div>
+                            <div class="form-group">
+                                <label for="priority" class="col-sm-2 control-label">{{ __('Priority') }}</label>
+
+                                <div class="col-sm-9">
+                                    <select id="priority" name="priority" class="form-control draft-changer">
+                                        @foreach (App\Conversation::getPrioritiesWithNames() as $priority_key => $priority_name)
+                                            <option value="{{ $priority_key }}" @if ($conversation->getPriority() == $priority_key) selected="selected"@endif>{{ $priority_name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            </div>
                             @action('conversation.create_form.after_subject', $conversation, $mailbox, $thread)
 
                             @php
@@ -241,7 +252,7 @@
 
                             <div class="form-group{{ $errors->has('body') ? ' has-error' : '' }} conv-reply-body">
                                 <div class="col-sm-12">
-                                    <textarea id="body" class="form-control" name="body" rows="13" data-parsley-required="true" data-parsley-required-message="{{ __('Please enter a message') }}">{{ old('body', $thread->body) }}</textarea>
+                                    <textarea id="body" class="form-control" name="body" rows="13" data-parsley-required="true" data-parsley-required-message="{{ __('Please enter a message') }}">{{ old('body', $thread->getCleanBody()) }}</textarea>
                                     <div class="help-block">
                                         @include('partials/field_error', ['field'=>'body'])
                                     </div>

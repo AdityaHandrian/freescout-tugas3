@@ -12,6 +12,7 @@ class FolderPolicy
 
     /**
      * Determine whether the user can view the folder.
+     * Checks access to the mailbox also.
      *
      * @param \App\User   $user
      * @param \App\Folder $folder
@@ -22,12 +23,21 @@ class FolderPolicy
     {
         if ($user->isAdmin()) {
             return true;
-        } else {
-            if ($folder->user_id == $user->id || $user->mailboxesSettings()->pluck('mailbox_id')->contains($folder->mailbox_id)) {
-                return true;
-            } else {
-                return false;
-            }
         }
+
+        // Mailbox access and folder accessibility must be checked before
+        // anything else: a (historical) folder owner must not keep access
+        // to the folder after the user has been removed from the mailbox
+        // or the mailbox has been deactivated.
+        $mailbox = $folder->mailbox;
+
+        if (!$mailbox
+            || !$mailbox->userHasAccess(null, $user)
+            || ($folder->id && !in_array($folder->id, $mailbox->getAssesibleFolders($user)->pluck('id')->toArray()))
+        ) {
+            return false;
+        }
+
+        return true;
     }
 }

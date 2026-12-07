@@ -233,14 +233,16 @@ class Html2Text
     {
         // for backwards compatibility
         if (!is_array($options)) {
-            return call_user_func_array(array($this, 'legacyConstruct'), func_get_args());
+            call_user_func_array(array($this, 'legacyConstruct'), func_get_args());
+
+            return;
         }
 
-        $this->html = $html;
+        $this->html = (string)$html;
         $this->options = array_merge($this->options, $options);
         $this->htmlFuncFlags = (PHP_VERSION_ID < 50400)
             ? ENT_COMPAT
-            : ENT_COMPAT | ENT_HTML5;
+            : ENT_QUOTES | ENT_HTML5;
     }
 
     /**
@@ -260,7 +262,7 @@ class Html2Text
      */
     public function setHtml($html)
     {
-        $this->html = $html;
+        $this->html = (string)$html;
         $this->converted = false;
     }
 

@@ -42,6 +42,11 @@ class Mail
     const MAIL_DRIVER_SMTP = 'smtp';
 
     /**
+     * Refresh OAuth access token if it expires within this number of seconds.
+     */
+    const OAUTH_TOKEN_REFRESH_MARGIN = 300;
+
+    /**
      * Encryptions.
      */
     const MAIL_ENCRYPTION_NONE = '';
@@ -63,6 +68,12 @@ class Mail
     // Google Workspace
     const OAUTH_PROVIDER_GOOGLE = 'gw';
     const OAUTH_GOOGLE_SMTP = 'smtp.gmail.com';
+
+    /**
+     * Number of messages to fetch the headers of at a time
+     * when scanning a folder in findMessageByHeaders().
+     */
+    const SCAN_CHUNK_SIZE = 50;
 
     /**
      * If reply is not extracted properly from the incoming email, add here a new separator.
@@ -157,7 +168,7 @@ class Mail
      * @param App\User $user_from
      * @param App\Conversation $conversation
      */
-    public static function setMailDriver($mailbox = null, $user_from = null, $conversation = null, $thread = null)
+    public static function setMailDriver($mailbox = null, $user_from = null, $conversation = null)
     {
         if ($mailbox) {
             // Configure mail driver according to Mailbox settings.
@@ -165,7 +176,7 @@ class Mail
 
             // Refresh Access Token.
             if ($oauth) {
-                if ((strtotime($mailbox->oauthGetParam('issued_on')) + (int)$mailbox->oauthGetParam('expires_in')) < time()) {
+                if ((strtotime($mailbox->oauthGetParam('issued_on')) + (int)$mailbox->oauthGetParam('expires_in')) - self::OAUTH_TOKEN_REFRESH_MARGIN < time()) {
                     // Try to get an access token (using the authorization code grant)
                     $token_data = \MailHelper::oauthGetAccessToken($mailbox->oauthGetParam('provider'), [
                         'client_id' => $mailbox->getOutOauthClientId(),
@@ -192,7 +203,7 @@ class Mail
             }
 
             \Config::set('mail.driver', $mailbox->getMailDriverName());
-            \Config::set('mail.from', $mailbox->getMailFrom($user_from, $conversation, $thread));
+            \Config::set('mail.from', $mailbox->getMailFrom($user_from, $conversation));
 
             // SMTP.
             if ($mailbox->out_method == Mailbox::OUT_METHOD_SMTP) {
@@ -504,20 +515,13 @@ class Mail
             // Get unseen messages for a period
             $messages = $folder->query()->unseen()->since(now()->subDays(1))->leaveUnread()->get();
 
-            $last_error = '';
-            if (method_exists($client, 'getLastError')) {
-                $last_error = $client->getLastError();
-            }
+            $last_error = $client->getLastError();
             
             if ($last_error && stristr($last_error, 'The specified charset is not supported')) {
                 // Solution for MS mailboxes.
                 // https://github.com/freescout-helpdesk/freescout/issues/176
                 $messages = $folder->query()->unseen()->since(now()->subDays(1))->leaveUnread()->setCharset(null)->get();
-                if (count($client->getErrors()) > 1) {
-                    $last_error = $client->getLastError();
-                } else {
-                    $last_error = null;
-                }
+                $last_error = $client->getLastError();
             }
 
             if ($last_error) {
@@ -658,6 +662,25 @@ class Mail
     }
 
     /**
+     * Hash for the Message-ID of the email notification sent to a user.
+     * Unlike getMessageIdHash() it authenticates both thread and user IDs and
+     * is derived with a distinct prefix, so a token received by a customer in
+     * FS_reply / FS_autoreply Message-ID can never be valid for a notification.
+     */
+    public static function getNotificationMessageIdHash($thread_id, $user_id)
+    {
+        return substr(hash_hmac('sha256', 'notify|'.(int)$thread_id.'|'.(int)$user_id, (string)config('app.key')), 0, 16);
+    }
+
+    /**
+     * Constant-time check of the Message-ID hash.
+     */
+    public static function checkMessageIdHash($hash, $expected)
+    {
+        return is_string($hash) && is_string($expected) && hash_equals($expected, $hash);
+    }
+
+    /**
      * Detect autoresponder by headers.
      * https://github.com/jpmckinney/multi_mail/wiki/Detecting-autoresponders
      * https://www.jitbit.com/maxblog/18-detecting-outlook-autoreplyout-of-office-emails-and-x-auto-response-suppress-header/.
@@ -756,31 +779,47 @@ class Mail
     // Accepts both header name with "-" and "_".
     public static function getHeader($headers_str, $header)
     {
+        $value = '';
         $headers_str = $headers_str ?? '';
 
         $header = strtolower($header);
-        
-        // Quick check to save resources.
-        $header = str_replace('_', '-', $header);
-        if (!stristr($headers_str, $header)) {
-            return '';
-        }
-
         $header = str_replace('-', '_', $header);
 
-        $headers = self::parseHeaders($headers_str);
-        if (!$headers) {
-            return;
-        }
-        $value = null;
-        if (property_exists($headers, $header)) {
-            $value = $headers->$header;
-        } else {
+        $header_dashed = str_replace('_', '-', $header);
+        // Quick check to save resources.
+        if (!stristr($headers_str, $header_dashed)) {
             return '';
         }
+
+        // For single-line headers try to get haeder by using regular expression.
+        if ($header == 'message_id') {
+            if (preg_match('/^'.preg_quote($header_dashed).'\s*:((?:[^\r\n]|\r?\n[ \t])*)/im', $headers_str ?? '', $m)
+                && !empty($m[1])
+            ) {
+                $value = $m[1];
+            }
+        }
+
+        if (!$value) {
+            $headers = self::parseHeaders($headers_str);
+            if (!$headers) {
+                return;
+            }
+
+            $value = null;
+            if (property_exists($headers, $header)) {
+                $value = $headers->$header;
+            } else {
+                return '';
+            }
+        }
+
+        // Sanitize.
         switch ($header) {
             case 'message_id':
-                $value = str_replace(['<', '>'], '', $value);
+                // Message-ID can't contain spaces, so it's safe to remove them
+                // along with the line folding.
+                $value = str_replace(['<', '>', "\r", "\n", "\t", ' '], '', $value);
                 break;
         }
 
@@ -796,7 +835,9 @@ class Mail
 
         // Refresh Access Token.
         if ($oauth) {
-            if ((strtotime($mailbox->oauthGetParam('issued_on')) + (int)$mailbox->oauthGetParam('expires_in')) < time()) {
+            // Refresh the token if it has expired or is going to expire soon.
+            // https://github.com/freescout-help-desk/freescout/issues/5711
+            if ((strtotime($mailbox->oauthGetParam('issued_on')) + (int)$mailbox->oauthGetParam('expires_in') - self::OAUTH_TOKEN_REFRESH_MARGIN) < time()) {
                 // Try to get an access token (using the authorization code grant)
                 $token_data = \MailHelper::oauthGetAccessToken($mailbox->oauthGetParam('provider'), [
                     'client_id' => $mailbox->getInOauthClientId(),
@@ -887,8 +928,13 @@ class Mail
 
     /**
      * Fetch IMAP message by Message-ID.
+     *
+     * An already created IMAP client can be passed in $client to reuse its
+     * connection when fetching multiple messages from the same mailbox
+     * (servers like Gmail limit the number of simultaneous connections).
+     * The connection is not closed in this case, the caller has to close it.
      */
-    public static function fetchMessage($mailbox, $message_id, $message_date = null)
+    public static function fetchMessage($mailbox, $message_id, $message_date = null, $client = null)
     {
         $no_charset = false;
 
@@ -897,8 +943,13 @@ class Mail
         }
 
         try {
-            $client = \MailHelper::getMailboxClient($mailbox);
-            $client->connect();
+            if (!$client) {
+                $client = \MailHelper::getMailboxClient($mailbox);
+                $client->connect();
+            } else {
+                // Reconnects if the connection has been lost.
+                $client->checkConnection();
+            }
         } catch (\Exception $e) {
             \Helper::logException($e, '('.$mailbox->name.') Could not fetch specific message by Message-ID:');
             return null;
@@ -914,6 +965,10 @@ class Mail
                     \Log::error('('.$mailbox->name.') Show Original - folder not found: '.$folder_name);
                     continue;
                 }
+                // https://github.com/freescout-help-desk/freescout/issues/5786
+                if (!empty($folder->no_select)) {
+                    continue;
+                }
                 // Message-ID: <123@123.com>
                 $search_message_id = addcslashes($message_id, '\"');
                 $query = $folder->query()
@@ -924,9 +979,8 @@ class Mail
 
                 // Limit using date to speed up the search.
                 if ($message_date) {
-                    $query->since($message_date->subDays(7));
-                    // Here we should add 14 days, as previous line subtracts 7 days.
-                    $query->before($message_date->addDays(14));
+                    $query->since($message_date->copy()->subDays(7));
+                    $query->before($message_date->copy()->addDays(7));
                 }
 
                 if ($no_charset) {
@@ -946,19 +1000,142 @@ class Mail
                     //$query = $folder->query()->text('<'.$message_id.'>')->leaveUnread()->limit(1)->setCharset(null);
                     $query = $folder->query()->whereMessageId('"<'.$search_message_id.'>"')->leaveUnread()->limit(1)->setCharset(null);
                     if ($message_date) {
-                        $query->since($message_date->subDays(7));
-                        $query->before($message_date->addDays(14));
+                        $query->since($message_date->copy()->subDays(7));
+                        $query->before($message_date->copy()->addDays(7));
                     }
                     $messages = $query->get();
                     $no_charset = true;
                 }
 
                 if (count($messages)) {
-                    return $messages->first();
+                    $found_message = $messages->first();
+                    // Some IMAP servers ignore the HEADER search criteria and return
+                    // an unrelated message, so make sure it is the requested one.
+                    // https://github.com/freescout-help-desk/freescout/issues/5844
+                    if (self::isSameMessageId($found_message, $message_id)) {
+                        return $found_message;
+                    }
                 }
 
             } catch (\Exception $e) {
                 \Helper::logException($e, '('.$mailbox->name.') Could not fetch specific message by Message-ID via IMAP:');
+            }
+        }
+
+        return self::findMessageByHeaders($mailbox, $client, $imap_folders, $message_id, $message_date);
+    }
+
+    /**
+     * Check that the fetched IMAP message has the expected Message-ID.
+     * If the Message-ID of the fetched message can not be determined, the message is accepted.
+     */
+    public static function isSameMessageId($message, $message_id)
+    {
+        try {
+            $found_id = trim((string)$message->getMessageId(), " \t\r\n<>");
+        } catch (\Throwable $e) {
+            return true;
+        }
+
+        if ($found_id === '') {
+            return true;
+        }
+
+        return $found_id === trim((string)$message_id, " \t\r\n<>");
+    }
+
+    /**
+     * Find an IMAP message by Message-ID without using IMAP search.
+     *
+     * Some IMAP servers don't return search results by Message-ID: imap.yandex.ru
+     * for example responds with "NO [UNAVAILABLE] UID SEARCH Backend error".
+     * For those we fetch the headers of the messages received around the date of
+     * the message and compare Message-IDs locally.
+     */
+    public static function findMessageByHeaders($mailbox, $client, $imap_folders, $message_id, $message_date)
+    {
+        // Without a date we would have to scan the whole mailbox.
+        if (!$message_date) {
+            return null;
+        }
+
+        $limit = (int) \Eventy::filter('mail.fetch_message.scan_limit', 500, $mailbox);
+
+        if ($limit <= 0) {
+            return null;
+        }
+
+        $message_id = trim($message_id);
+
+        // IMAP searches by INTERNALDATE which may differ from the date in the
+        // headers, so if the message is not found on its own date, try the
+        // neighbouring days too.
+        $date_ranges = [
+            [$message_date->copy(), $message_date->copy()->addDay()],
+            [$message_date->copy()->subDay(), $message_date->copy()->addDays(2)],
+        ];
+
+        $connection = $client->getConnection();
+
+        foreach ($imap_folders as $folder_name) {
+            try {
+                $folder = self::getImapFolder($client, $folder_name);
+
+                // https://github.com/freescout-help-desk/freescout/issues/5786
+                if (!$folder || !empty($folder->no_select)) {
+                    continue;
+                }
+
+                $limit_reached = false;
+
+                foreach ($date_ranges as $date_range) {
+                    if ($client->openFolder($folder->path) === false) {
+                        \Log::error('('.$mailbox->name.') Show Original - IMAP folder can not be selected: "'.$folder_name.'"');
+                        break;
+                    }
+
+                    $uids = array_values($connection->search([
+                        'SINCE "'.$date_range[0]->format('d-M-Y').'"'
+                        .' BEFORE "'.$date_range[1]->format('d-M-Y').'"'
+                    ]));
+
+                    // Calling the protocol directly here, so the server response
+                    // has to be checked here as well.
+                    if (!count($uids)
+                        && method_exists($connection, 'getLastError')
+                        && $connection->getLastError()
+                    ) {
+                        \Log::error('('.$mailbox->name.') MailHelper::findMessageByHeaders() - IMAP search rejected by the server'
+                            .' in "'.$folder_name.'"; server response: '.$connection->getLastError());
+                    }
+
+                    if (count($uids) > $limit) {
+                        $uids = array_slice($uids, 0, $limit);
+                        $limit_reached = true;
+                    }
+
+                    // Fetching the headers only and in chunks, to stop as soon as
+                    // the message is found. Note that fetching RFC822.HEADER does
+                    // not set the \Seen flag.
+                    foreach (array_chunk($uids, self::SCAN_CHUNK_SIZE) as $uids_chunk) {
+                        $headers = $connection->headers($uids_chunk);
+
+                        foreach ($headers as $uid => $header) {
+                            if (self::getHeader($header, 'Message-ID') != $message_id) {
+                                continue;
+                            }
+
+                            return $folder->query()->leaveUnread()->getMessageByUid($uid);
+                        }
+                    }
+                }
+
+                if ($limit_reached) {
+                    \Log::error('('.$mailbox->name.') MailHelper::findMessageByHeaders(): the number of messages to scan in "'
+                        .$folder_name.'" exceeds the limit ('.$limit.'), message not found: '.$message_id);
+                }
+            } catch (\Exception $e) {
+                \Helper::logException($e, '('.$mailbox->name.') Could not find specific message by Message-ID in headers:');
             }
         }
 
@@ -1199,7 +1376,7 @@ class Mail
     public static function getImapFolder($client, $folder_name)
     {
         // https://github.com/freescout-helpdesk/freescout/issues/3502
-        $folder_name = mb_convert_encoding($folder_name, "UTF7-IMAP", "UTF-8");
+        $folder_name = \Helper::mbConvertEncoding($folder_name, "UTF7-IMAP", "UTF-8");
 
         if (method_exists($client, 'getFolderByPath')) {
             return $client->getFolderByPath($folder_name);
@@ -1340,6 +1517,51 @@ class Mail
         return $separator;
     }
 
+    /**
+     * Make images fit into the email container so that wide images
+     * do not stretch the layout.
+     * - Scale down width/height attributes (Outlook ignores CSS max-width).
+     * - Add "max-width:100%; height:auto" inline styles.
+     */
+    public static function fitImages($html, $max_width = 0)
+    {
+        if (!$html || stripos($html, '<img') === false) {
+            return $html;
+        }
+
+        return preg_replace_callback('#<img\b[^>]*>#i', function ($m) use ($max_width) {
+            $tag = $m[0];
+
+            // Scale down dimensions preserving aspect ratio.
+            if ($max_width
+                && preg_match('#\swidth\s*=\s*["\']?(\d+)#i', $tag, $w)
+                && (int)$w[1] > $max_width
+            ) {
+                $width = (int)$w[1];
+                $tag = preg_replace('#(\swidth\s*=\s*["\']?)\d+#i', '${1}'.$max_width, $tag, 1);
+                if (preg_match('#\sheight\s*=\s*["\']?(\d+)#i', $tag, $h)) {
+                    $height = (int)round((int)$h[1] * $max_width / $width);
+                    $tag = preg_replace('#(\sheight\s*=\s*["\']?)\d+#i', '${1}'.$height, $tag, 1);
+                }
+            }
+
+            $fit_style = 'max-width:100%;height:auto;';
+
+            if (preg_match('#\sstyle\s*=\s*(["\'])(.*?)\1#is', $tag, $s)) {
+                // Remove existing max-width and height declarations.
+                $style = preg_replace('#(^|;)\s*(max-width|height)\s*:[^;]*#i', '$1', $s[2]);
+                $style = trim(preg_replace('#;(\s*;)+#', ';', $style), " \t\r\n;");
+                $style = ($style !== '' ? $style.';' : '').$fit_style;
+                $tag = str_replace($s[0], ' style='.$s[1].$style.$s[1], $tag);
+            } else {
+                $self_closing = preg_match('#/\s*>$#', $tag);
+                $tag = preg_replace('#\s*/?\s*>$#', '', $tag).' style="'.$fit_style.'"'.($self_closing ? ' />' : '>');
+            }
+
+            return $tag;
+        }, $html) ?: $html;
+    }
+
     // Sanitize status message - remove SMTP username and password.
     public static function sanitizeSmtpStatusMessage($status_message)
     {
@@ -1349,20 +1571,54 @@ class Mail
         return $status_message;
     }
 
-    public static function parseEml($content, $mailbox)
+    /**
+     * Parse EML file contents into a Message object.
+     * The message is already in the memory, so IMAP server is not connected to.
+     * $mailbox is not used and kept for backward compatibility.
+     */
+    public static function parseEml($content, $mailbox = null)
     {
         if (!str_contains($content, "\r\n")){
             $content = str_replace("\n", "\r\n", $content);
         }
 
-        $raw_header = substr($content, 0, strpos($content, "\r\n\r\n"));
+        $header_end = strpos($content, "\r\n\r\n");
+        if ($header_end === false) {
+            throw new \Exception('Invalid EML file: headers are not separated from the body');
+        }
+
+        $raw_header = substr($content, 0, $header_end);
         $raw_body = substr($content, strlen($raw_header)+8);
 
         //\Config::set('app.new_fetching_library', 'true');
 
-        $client = \MailHelper::getMailboxClient($mailbox);
-        $client->openFolder("INBOX");
-        
+        // ClientManager loads the library config into its static storage,
+        // which Client reads in its constructor. Without it the Client can not be created.
+        new \Webklex\PHPIMAP\ClientManager(config('imap'));
+
+        // The parser calls openFolder() and expects the folder path from the client.
+        // This client never connects, so no IMAP account is accessed.
+        $client = new class extends \Webklex\PHPIMAP\Client {
+            public function openFolder(string $folder_path, bool $force_select = false)
+            {
+                return true;
+            }
+
+            public function getFolderPath()
+            {
+                return 'INBOX';
+            }
+
+            public function checkConnection()
+            {
+            }
+
+            public function disconnect(): \Webklex\PHPIMAP\Client
+            {
+                return $this;
+            }
+        };
+
         return \Webklex\PHPIMAP\Message::make(null, null, $client, $raw_header, $raw_body, [], \Webklex\PHPIMAP\IMAP::ST_UID);
     }
 
@@ -1385,6 +1641,50 @@ class Mail
             $string = str_ireplace('=?'.$from.'?', '=?'.$into.'?', $string);
         }
         return $string;
+    }
+
+    /**
+     * Remove quotes surrounding a display name in an email address.
+     *
+     * In `From: "Tatiana Ivanova" <ti@example.org>` the quotes are just
+     * a delimiter of the quoted-string, they are not a part of the name itself:
+     * https://datatracker.ietf.org/doc/html/rfc5322#section-3.2.4
+     *
+     * A display name is a sequence of words, each of them is an atom or a quoted-string
+     * (https://datatracker.ietf.org/doc/html/rfc5322#section-3.2.5), so names like
+     * `"Company "Test""` or `"Foo" bar "Baz"` are unquoted word by word:
+     * "Company Test" and "Foo bar Baz". This is what imap_rfc822_parse_adrlist() returns,
+     * so the result is the same with and without the IMAP PHP extension.
+     */
+    public static function unquotePersonalName($name)
+    {
+        $name = trim((string)$name);
+
+        if (strpos($name, '"') === false) {
+            return $name;
+        }
+
+        // Quoted-strings (with their quoted-pairs) and the text between them.
+        if (!preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"|[^"]+/s', $name, $words, PREG_SET_ORDER)) {
+            return $name;
+        }
+
+        // An unbalanced quote: leave the name as it is.
+        if (strlen(implode('', array_column($words, 0))) != strlen($name)) {
+            return $name;
+        }
+
+        $result = '';
+        foreach ($words as $word) {
+            if (isset($word[1])) {
+                // Unescape quoted-pairs: \" => " and \\ => \
+                $result .= preg_replace('/\\\\(.)/s', '$1', $word[1]);
+            } else {
+                $result .= $word[0];
+            }
+        }
+
+        return trim($result);
     }
 
     public static function isFsMessageId($message_id)

@@ -65,6 +65,21 @@ class Helper
     public static $datepicker_included = false;
 
     /**
+     * Cache isConsole() result.
+     */
+    public static $is_console = null;
+
+    /**
+     * Memory cache used in non-console and non-background mode.
+     */
+    public static $memory_cache = [];
+
+    /**
+     * Holds last request data.
+     */
+    public static $last_request = [];
+
+    /**
      * Files with such extensions are being renamed on upload.
      */
     public static $restricted_extensions = [
@@ -181,6 +196,7 @@ class Helper
         ],
         // No menu item selected
         'customers' => [],
+        'more' => [],
     ];
 
     /**
@@ -644,9 +660,7 @@ class Helper
                 continue;
             }
             if (is_array($data[$field])) {
-                foreach ($data[$field] as $sub_field => $sub_data) {
-                    $data[$field][$sub_field] = self::stripTagsFromArray($sub_data);
-                }
+                $data[$field] = self::stripTagsFromArray($data[$field], $fields);
             } else {
                 if ($data[$field] !== null) {
                     $data[$field] = \Helper::stripTags($data[$field]);
@@ -676,34 +690,80 @@ class Helper
             'applet',
             // https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-fh99-wr77-pxq3
             'style',
+            // Form controls: when the HTML is loaded into an editor placed inside a form
+            // they become part of the form submission (e.g. hidden bcc[] injection).
+            'input',
+            'select',
+            'textarea',
+            'button',
         ];
         $attrs = 'src|data';
 
         $tags = array_diff($unsafe_tags, $allowed_tags);
 
-        foreach ($tags as $tag) {
-            // https://github.com/freescout-help-desk/freescout/issues/5424
-            //$html = preg_replace('#<'.$tag.'(.*?)>(.*?)<\s*/\s*'.$tag.'\s*>#is', '', $html ?? '');
-            $new = preg_replace('#<'.$tag.'\b[^>]*>(.*?)<\s*/\s*'.$tag.'\s*>#is', '', $html ?? '');
-            if ($new !== null) {
-                $html = $new;
-            }
+        // Any complete tag may be inserted between the letters of a tag name,
+        // e.g. "<scr<script>ipt>" or "</scr</script>ipt>": when the inner tag is removed
+        // the pieces of the outer one join into a new dangerous tag. So the outer tag
+        // has to be matched (and removed) together with the tags nested into its name.
+        // Possessive quantifiers: a backtracking group here needs one PCRE stack frame per
+        // repetition, and a long run of tags made preg_replace() fail (return null).
+        // A nested tag may hold at most one more level of complete tags: with any "<" allowed,
+        // "<s<a>" counted as one tag and every "<s" rescanned the rest of the text (quadratic
+        // time on large bodies). One level covers "<scr<scr<script>ipt>ipt>".
+        $nested = '(?:<(?:[^<>]++|<[^<>]*+>)*+>)*+';
 
-            // Remove unclosed restricted tags.
-            // And keep removing the tag until it's not found anymore.
-            // https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-jpq8-j69f-mj98
-            //$html = preg_replace('#<'.$tag.'(.*?)>#is', '', $html ?? '');
-            do {
-                $found = false;
-                $new = preg_replace('#<'.$tag.'\b[^>]*>#is', '', $html ?? '');
-                if ($new !== null) {
+        // If any regex fails (backtrack or JIT stack limit on very large input) the HTML
+        // has not been sanitized, so it is returned escaped instead of as it is.
+        $original_html = (string)$html;
+        $failed = false;
+
+        // Repeat the whole pass until nothing changes: removing one tag can join the pieces
+        // of another tag that was already processed, e.g. "<sty<input>le>" or "<inp<button>ut>".
+        do {
+            $html_before_pass = $html;
+            foreach ($tags as $tag) {
+                // Tag name with optional tags nested between its letters.
+                $tag_name = implode($nested, str_split($tag));
+
+                // https://github.com/freescout-help-desk/freescout/issues/5424
+                //$html = preg_replace('#<'.$tag.'(.*?)>(.*?)<\s*/\s*'.$tag.'\s*>#is', '', $html ?? '');
+                $new = preg_replace('#<'.$tag_name.'\b[^>]*+>(.*?)<\s*/\s*'.$tag_name.'\s*>#is', '', $html ?? '');
+                if ($new === null) {
+                    $failed = true;
+                    break 2;
+                }
+                $html = $new;
+
+                // Remove unclosed restricted tags.
+                // And keep removing the tag until it's not found anymore.
+                // https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-jpq8-j69f-mj98
+                //$html = preg_replace('#<'.$tag.'(.*?)>#is', '', $html ?? '');
+                do {
+                    $found = false;
+                    $new = preg_replace('#<'.$tag_name.'\b[^>]*+>#is', '', $html ?? '');
+                    if ($new === null) {
+                        $failed = true;
+                        break 3;
+                    }
                     if ($new != $html) {
                         $found = true;
                     }
                     $html = $new;
-                }
-            } while ($found);
+                } while ($found);
 
+                // A restricted tag left open at the very end, e.g. '<iframe src="..."'. Once the
+                // text is printed in a template the tag would be closed by the markup that follows.
+                $new = preg_replace('#<'.$tag_name.'\b[^>]*+$#is', '', $html ?? '');
+                if ($new === null) {
+                    $failed = true;
+                    break 2;
+                }
+                $html = $new;
+            }
+        } while ($html !== $html_before_pass);
+
+        if ($failed) {
+            return htmlspecialchars($original_html);
         }
 
         // Make sure that attributes do not point to the file on the current server.
@@ -734,6 +794,9 @@ class Helper
                 },
                 $html
             );
+            if ($html === null) {
+                return htmlspecialchars($original_html);
+            }
         }
 
         return $html;
@@ -843,6 +906,17 @@ class Helper
             imagefill($src, 0, 0, $kek);
         } elseif (preg_match('/bmp/i', $mime_type)) {
             $src = imagecreatefrombmp($file);
+        } elseif (preg_match('/avif/i', $mime_type)) {
+            // AVIF decoding requires GD support (PHP 8.1+).
+            if (!function_exists('imagecreatefromavif')) {
+                return false;
+            }
+            $src = imagecreatefromavif($file);
+        } elseif (preg_match('/webp/i', $mime_type)) {
+            if (!function_exists('imagecreatefromwebp')) {
+                return false;
+            }
+            $src = imagecreatefromwebp($file);
         } else {
             $src = imagecreatefromjpeg($file);
         }
@@ -918,7 +992,18 @@ class Helper
         if (!$source || !$file_name) {
             return false;
         }
-        $files = glob($source);
+        $files = glob($source) ?: [];
+
+        // glob('dir/*') skips files and folders which names start with a dot,
+        // so they are added separately (excluding "." and "..").
+        if (basename($source) === '*') {
+            $dir = dirname($source).DIRECTORY_SEPARATOR;
+            $files = array_merge(
+                $files,
+                glob($dir.'.[!.]*') ?: [],
+                glob($dir.'..?*') ?: []
+            );
+        }
 
         if (!$storage_file_path) {
             $storage_file_path = 'zipper'.DIRECTORY_SEPARATOR.$file_name;
@@ -939,14 +1024,15 @@ class Helper
         return $dest_path;
     }
 
+    // Preserved for backward compatibility only.
     public static function getPrivateStorage()
     {
-        return \Storage::disk('private');
+        return \Storage::disk('local_app');
     }
 
     public static function getPublicStorage()
     {
-        return \Storage::disk('public');
+        return \Storage::disk('local');
     }
 
     public static function formatException($e)
@@ -980,32 +1066,41 @@ class Helper
     /**
      * Download remote file and save as file.
      */
-    public static function downloadRemoteFile($url, $destinationFilePath)
+    public static function downloadRemoteFile($url, $file_path)
     {
-        // Sanitize URL.
-        try {
-            if (!self::sanitizeRemoteUrl($url)) {
-                throw new \Exception('URL points to the local host', 1);
-            }
-        } catch (\Exception $e) {
-            \Helper::logException($e, 'Error downloading a remote file ('.$url.'): ');
+        // getRemoteFileContents() sanitizes remote URL.
+        $contents = self::getRemoteFileContents($url);
+
+        if (!$contents) {
+            \Log::error('Error downloading a remote file ('.$url.'): empty response');
             return false;
         }
 
-        $client = new \GuzzleHttp\Client();
-
-        try {
-            $client->request('GET', $url, \Helper::setGuzzleDefaultOptions([
-                'sink' => $destinationFilePath,
-                'timeout' => 300, // seconds
-                'connect_timeout' => 7,
-            ]));
-        } catch (\Exception $e) {
-            self::logException($e);
-            return false;
+        if (self::isAbasolutePath($file_path)) {
+            // Absolute path.
+            \File::put($file_path, $contents);
+        } else {
+            // Relative path: store in "storage".
+            \Storage::put($file_path, $contents);
         }
 
         return true;
+    }
+
+   /**
+     * symfony/filesystem package is not installed,
+     * so the logic of Symfony\Component\Filesystem\Filesystem::isAbsolutePath() is used here.
+     */
+    public static function isAbasolutePath($path)
+    {
+        $path = (string)$path;
+
+        return strspn($path, '/\\', 0, 1)
+            || (strlen($path) > 3 && ctype_alpha($path[0])
+                && ':' === $path[1]
+                && strspn($path, '/\\', 2, 1)
+            )
+            || null !== parse_url($path, PHP_URL_SCHEME);
     }
 
     /**
@@ -1084,7 +1179,9 @@ class Helper
             if (preg_match("#^[idsa]:#", $decrypted_value) || $force_unserialize) {
                 $decrypted_value = unserialize($decrypted_value, ['allowed_classes' => false]);
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Throwable is needed as on PHP 8 a non-string value (for example, an array
+            // from a request parameter) causes TypeError, which is not an Exception.
             //self::logException($e);
             if ($return_value_on_error) {
                 return $value;
@@ -1225,30 +1322,33 @@ class Helper
 
         $value = preg_replace("#[\r\n\t]#", '', $value);
 
-        if (strstr($value, '"')) {
-            // Escape quotes.
-            $value = '"'.str_replace('"', '\"', $value).'"';
-        } elseif (!preg_match('/^[a-zA-Z0-9_]+$/', $value) && $value !== '') {
-            // Add quotes.
-            $value = '"'.$value.'"';
+        if ($value !== '' && !preg_match('/^[a-zA-Z0-9_]+$/', $value)) {
+            // Add quotes and escape backslashes, quotes and "${" (so that the value
+            // is not treated as a nested variable when .env file is loaded).
+            $value = '"'.str_replace(['\\', '"', '${'], ['\\\\', '\\"', '\\${'], $value).'"';
         }
 
         $old_value = '';
+        $old_offset = 0;
         // Match the given key at the beginning of a line
-        preg_match("/^{$key}=[^\r\n]*/m", $contents, $matches);
+        preg_match("/^{$key}=[^\r\n]*/m", $contents, $matches, PREG_OFFSET_CAPTURE);
         if (count($matches)) {
-            $old_value = substr($matches[0], strlen($key) + 1);
+            $old_value = (string)substr($matches[0][0], strlen($key) + 1);
+            $old_offset = $matches[0][1];
         }
 
-        if ($old_value) {
+        if ($old_value !== '') {
             // Replace.
-            $contents = str_replace("{$key}={$old_value}", "{$key}={$value}", $contents);
+            // Only at the beginning of a line, otherwise OTHER_{$key}= would be replaced too.
+            // The old value is not used in a regular expression as a large value
+            // makes PCRE fail: "regular expression is too large".
+            $contents = substr_replace($contents, "{$key}={$value}", $old_offset, strlen($key) + 1 + strlen($old_value));
         } else {
             // Add or empty value
-            preg_match("/^{$key}=[\r\n]/m", $contents, $matches);
+            preg_match("/^{$key}=[\r\n]/m", $contents, $matches, PREG_OFFSET_CAPTURE);
             if (count($matches)) {
                 // Replace empty value
-                $contents = str_replace("{$key}=", "{$key}={$value}", $contents);
+                $contents = substr_replace($contents, "{$key}={$value}", $matches[0][1], strlen($key) + 1);
             } else {
                 // Add.
                 $contents = $contents."\n{$key}={$value}\n";
@@ -1329,6 +1429,8 @@ class Helper
      */
     public static function htmlToText($text, $embed_images = false, $options = ['width' => 0])
     {
+        $text = (string)$text;
+
         // Process blockquotes.
         $text = str_ireplace('<blockquote>', '<div>', $text);
         $text = str_ireplace('</blockquote>', '</div>', $text);
@@ -1539,7 +1641,7 @@ class Helper
     public static function decodeUnicode($str)
     {
         $str = preg_replace_callback('/\\\\u([0-9a-fA-F]{4})/', function ($match) {
-            return mb_convert_encoding(pack('H*', $match[1]), 'UTF-8', 'UCS-2BE');
+            return \Helper::mbConvertEncoding(pack('H*', $match[1]), 'UTF-8', 'UCS-2BE');
         }, $str);
 
         return $str;
@@ -1609,7 +1711,27 @@ class Helper
      */
     public static function utf8Encode($string)
     {
-        return mb_convert_encoding($string, 'UTF-8', 'UTF-8');
+        return \Helper::mbConvertEncoding($string, 'UTF-8', 'UTF-8');
+    }
+
+    /**
+     * Safe wrapper for mb_convert_encoding(). The native mb_convert_encoding() function
+     * throws ValueError on invalid encoding names (PHP 8+).
+     * This wrapper catches any \Throwable and returns the original string instead.
+     * https://github.com/freescout-help-desk/freescout/issues/5775
+     */
+    public static function mbConvertEncoding($string, $to_encoding, $from_encoding = null)
+    {
+        // We don't check if mb_convert_encoding() function exists
+        // as php-mbstring excension is required in FreeScout.
+        try {
+            if ($from_encoding === null) {
+                return mb_convert_encoding($string, $to_encoding);
+            }
+            return mb_convert_encoding($string, $to_encoding, $from_encoding);
+        } catch (\Throwable $e) {
+            return $string;
+        }
     }
 
     /**
@@ -1617,10 +1739,29 @@ class Helper
      */
     public static function checkPort($host, $port)
     {
-        // Sanitize URL.
-        self::sanitizeRemoteUrl('https://'.$host, true);
+        // Sanitize host and get its IP.
+        // The host is not going to be requested via HTTP, so there is no need
+        // to follow redirects (port 443 is often closed on SMTP/IMAP hosts and
+        // the check would hang until the connection timeout).
+        self::sanitizeRemoteHost($host, $throw_exception = true);
 
-        $connection = @fsockopen($host, $port);
+        // Connect to the address that was actually validated above, not to
+        // the original hostname (which fsockopen() would otherwise resolve
+        // again on its own, at a different point in time).
+        $ips = array_first(self::$last_request['ips'] ?? []);
+
+        $host = array_first($ips);
+        if (!$host) {
+            // Could not determine host IP.
+            return false;
+        }
+
+        // fsockopen() requires IPv6 literals to be wrapped in brackets.
+        if (strpos($host, ':') !== false && strpos($host, '[') === false) {
+            $host = '['.$host.']';
+        }
+
+        $connection = @fsockopen($host, $port, $errno, $errstr, (int)config('app.curl_connect_timeout'));
         if (is_resource($connection)) {
             fclose($connection);
             return true;
@@ -1629,10 +1770,30 @@ class Helper
         }
     }
 
+    /**
+     * Check a host which is not going to be requested via HTTP (SMTP/IMAP server, etc.).
+     * Resolves the host and checks all its IPs against SSRF restrictions.
+     * Redirects are not followed by default: they make sense only for hosts
+     * which are going to be requested via HTTP, and requests to port 443 of
+     * a mail server may hang until the connection timeout.
+     *
+     * The protocol is added if the host has none. Other callers of
+     * sanitizeRemoteUrl() must still pass a full URL, as the protocol check
+     * there is used to reject non-HTTP URLs.
+     */
+    public static function sanitizeRemoteHost($host, $throw_exception = false, $follow_redirects = false)
+    {
+        if (!preg_match("#^https?://#", $host)) {
+            $host = 'https://'.$host;
+        }
+
+        return self::sanitizeRemoteUrl($host, $throw_exception, $follow_redirects);
+    }
+
     public static function purifyHtml($html)
     {
         if (!$html) {
-            return $html;
+            return $html ?? '';
         }
 
         $html = \Purifier::clean($html);
@@ -1643,7 +1804,7 @@ class Helper
         // https://stackoverflow.com/questions/3230623/filter-all-types-of-whitespace-in-php
         //$html = preg_replace("/^(.*)>[\r\n]*\s+/mu", '$1>', $html);
 
-        return $html;
+        return $html ?? '';
     }
 
     /**
@@ -1766,12 +1927,34 @@ class Helper
         return (int)$request->cookie('in_app');
     }
 
+    public static function isAndroid($request = null)
+    {
+        if (!$request) {
+            $request = app('request');
+        }
+        return stripos($request->server('HTTP_USER_AGENT') ?? '', 'Android') !== false;
+    }
+
     /**
-     * Get identifier for queue:work
+     * Customers list view mode: cards (default) or table.
+     * The cookie is set from JS (see setCustomersView() in main.js).
+     */
+    public static function getCustomersView($request = null)
+    {
+        if (!$request) {
+            $request = app('request');
+        }
+        return $request->cookie('customers_view') == 'table' ? 'table' : 'cards';
+    }
+
+    /**
+     * Get identifier for queue:work and fetch-emails processes.
+     * Installation path is added to the identifier to distinguish processes of different
+     * installations having the same APP_KEY (for example, production and staging on the same server).
      */
     public static function getWorkerIdentifier($salt = '')
     {
-        return md5((config('app.key') ?? '').$salt);
+        return md5((config('app.key') ?? '').base_path().$salt);
     }
 
     /**
@@ -1786,7 +1969,9 @@ class Helper
         $pids = [];
 
         try {
-            $processes = preg_split("/[\r\n]/", \Helper::shellExec("ps aux | grep '".$search."'"));
+            // Avoid memory statistics, which are unavailable with systemd ProcSubset=pid.
+            // Fall back for ps implementations without support for these options.
+            $processes = preg_split("/[\r\n]/", \Helper::shellExec("(ps -eww -o user,pid,args 2>/dev/null || ps aux) | grep '".$search."'"));
             foreach ($processes as $process) {
                 $process = trim($process);
                 preg_match("/^[\S]+\s+([\d]+)\s+/", $process, $m);
@@ -1835,18 +2020,30 @@ class Helper
 
         $file->storeAs('uploads', $file_name);
 
-        self::sanitizeUploadedFileData('uploads'.DIRECTORY_SEPARATOR.$file_name, self::getPublicStorage());
+        self::sanitizeUploadedFileData('uploads'.DIRECTORY_SEPARATOR.$file_name);
 
         return self::uploadedFilePath($file_name);
     }
 
-    public static function sanitizeUploadedFileData($file_path, $storage, $content = null)
+    /**
+     * Sanitize SVG images.
+     * 
+     * @param string      $file_path Path to the file on the disk.
+     * @param string|null $content   File content (if already known).
+     * @param string|null $disk      Name of the disk the file is stored on.
+     *                               Default disk is used if not specified.
+     *                               Attachments are stored on a different disk
+     *                               than the default one (see Attachment::getDiskName()).
+     */
+    public static function sanitizeUploadedFileData($file_path, $content = null, $disk = null)
     {
+        $storage = $disk ? Storage::disk($disk) : Storage::disk();
+
         // Remove <script>, href="", iframe, etc from SVG files.
         // Any image can be interpreted as SVG by browser,
         // so checking extension is not enough.
         if ($storage->exists($file_path)
-            && ($storage->mimeType($file_path) == 'image/svg+xml' 
+            && ($storage->mimeType($file_path) == 'image/svg+xml'
                 || strtolower(pathinfo($file_path, PATHINFO_EXTENSION)) == 'svg')
         ) {
             if (!$content) {
@@ -1929,6 +2126,7 @@ class Helper
         return \DB::connection()->getPDO()->getAttribute(\PDO::ATTR_DRIVER_NAME) == 'pgsql';
     }
 
+    // Case insensitive LIKE for MySQL/MariaDB and PostgreSQL.
     public static function sqlLikeOperator()
     {
         return self::isPgSql() ? 'ilike' : 'like';
@@ -1966,9 +2164,46 @@ class Helper
         // return number_format($size)." bytes";
     }
 
+    /**
+     * Max size of an uploaded file in bytes: the smaller of upload_max_filesize
+     * and post_max_size. Zero or negative values mean no limit, 0 is returned
+     * if there is no limit.
+     */
+    public static function getMaxUploadSize()
+    {
+        $result = 0;
+
+        foreach (['upload_max_filesize', 'post_max_size'] as $option) {
+            $value = trim((string)ini_get($option));
+            $size = (int)$value;
+
+            switch (strtolower(substr($value, -1))) {
+                case 'g':
+                    $size *= 1024;
+                    // no break
+                case 'm':
+                    $size *= 1024;
+                    // no break
+                case 'k':
+                    $size *= 1024;
+            }
+
+            if ($size > 0 && (!$result || $size < $result)) {
+                $result = $size;
+            }
+        }
+
+        return $result;
+    }
+
     public static function isPrint()
     {
         return (bool)app('request')->input('print');
+    }
+
+    public static function isConvListVisible()
+    {
+        return (int)request()->cookie('conv_col');
     }
 
     public static function isDev()
@@ -2001,10 +2236,7 @@ class Helper
     public static function downloadRemoteFileAsTmp($uri, $follow_redirects = true)
     {
         try {
-            // Sanitize URL first.
-            if (!self::sanitizeRemoteUrl($uri)) {
-                throw new \Exception('URL points to the local host', 1);
-            }
+            // getRemoteFileContents() sanitizes remote URL.
             $contents = self::getRemoteFileContents($uri, $follow_redirects);
 
             if (!$contents) {
@@ -2031,17 +2263,29 @@ class Helper
     {
         try {
             // Sanitize URL first.
-            if (!self::sanitizeRemoteUrl($url)) {
-                throw new \Exception('URL points to the local host', 1);
+            $url = self::sanitizeRemoteUrl($url);
+            if (!$url) {
+                throw new \Exception('[Helper::getRemoteFileContents()] URL points to the local host', 1);
             }
 
-            $headers = get_headers($url);
-
+            // Quick check for response code 200 or redirect.
+            // 
+            // This check has been disabled as it may cause extra issues as it does not use Helper::setCurlDefaultOptions().
+            // And get_headers() uses GET, so it may also retrieve the whole remote content and return only headers. 
+            // And we can't make it use HEAD as remote server may not support this method.
+            /*
+            $headers = [];
+            try {
+                $headers = get_headers($url);
+            } catch (\Exception $e) {
+                // Do nothing.
+            }
             // 307 - Temporary Redirect.
-            if (!preg_match("/(200|301|302|307)/", $headers[0])) {
+            if ($headers && !empty($headers[0]) && !preg_match("/(200|301|302|307)/", $headers[0])) {
                 throw new \Exception('HTTP Status Code: '.$headers[0], 1);
-                //return false;
-            }
+            }*/
+
+            // Get contents.
 
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
@@ -2052,7 +2296,9 @@ class Helper
             curl_setopt($ch, CURLOPT_URL, $url);
             \Helper::setCurlDefaultOptions($ch);
             curl_setopt($ch, CURLOPT_TIMEOUT, 180);
-            $contents = curl_exec($ch);
+
+            //$contents = curl_exec($ch);
+            $contents = self::curlExec($url, $ch);
 
             $curl_errno = curl_errno($ch);
 
@@ -2081,31 +2327,51 @@ class Helper
         }
     }
 
-    public static function sanitizeRemoteUrl($url, $throw_exception = false, $follow_redirects = true)
+    public static function sanitizeRemoteUrl($url, $throw_exception = false, $follow_redirects = true, $ch = null)
     {
-        if (!self::checkUrlIpAndHost($url, $throw_exception)) {
+        self::$last_request = [
+            'ips' => [],
+            'response' => '',
+            'last_url' => '',
+        ];
+
+        if (!self::checkUrlHost($url, $throw_exception)) {
             return '';
         }
 
         // Follow redirects and check all IPs/hosts.
         if ($follow_redirects) {
             for ($i = 0; $i < 20; $i++) { 
-                $redirected_url = self::curlGetNextRedirectedUrl($url);
-
+                $redirected_url = self::curlGetNextRedirect($url, false, $ch);
                 if ($redirected_url == $url || !$redirected_url) {
                     break;
                 }
 
                 if ($redirected_url != $url) {
-                    if (!self::checkUrlIpAndHost($redirected_url, $throw_exception)) {
+                    if (!self::checkUrlHost($redirected_url, $throw_exception)) {
                         return '';
                     }
                 }
                 $url = $redirected_url;
             }
         }
-
         return $url;
+    }
+
+    // Safe curl exec checking hosts and IPs against SSRF.
+    public static function curlExec($url, $ch, $throw_exception = false)
+    {
+        // Sanitize URL and get response.
+        $last_url = self::sanitizeRemoteUrl($url, $throw_exception, $follow_redirects = true, $ch);
+
+        self::$last_request['last_url'] = $last_url;
+
+        $response = self::$last_request['response'] ?? '';
+
+        // Clean memory.
+        unset(self::$last_request['response']);
+
+        return $response;
     }
 
     /**
@@ -2115,7 +2381,7 @@ class Helper
      * 
      * Returns URL if host can not be extracted.
      */
-    public static function checkUrlIpAndHost($url, $throw_exception = false)
+    public static function checkUrlHost($url, $throw_exception = false)
     {
         $url = self::normalizeIPv6InUrl($url ?? '');
 
@@ -2166,6 +2432,8 @@ class Helper
             $hosts_to_check[] = $host_hex_to_ip;
         }
 
+        self::$last_request['ips'][$host] = [];
+
         // Check only if host name is passed in URL.
         if (!self::isValidIp($host)) {
 
@@ -2173,6 +2441,10 @@ class Helper
             $remote_host_ip = gethostbyname($host);
             if ($remote_host_ip && !in_array($remote_host_ip, $hosts_to_check)) {
                 $hosts_to_check[] = $remote_host_ip;
+                // Remember IP.
+                if (!in_array($remote_host_ip, self::$last_request['ips'])) {
+                    self::$last_request['ips'][$host][] = $remote_host_ip;
+                }
             }
 
             // Resolve DNS records.
@@ -2186,12 +2458,24 @@ class Helper
                 foreach ($dns_records as $dns_record) {
                     if (!empty($dns_record['ip']) && !in_array($dns_record['ip'], $hosts_to_check)) {
                         $hosts_to_check[] = $dns_record['ip'];
+                        // Remember IP.
+                        if (!in_array($dns_record['ip'], self::$last_request['ips'])) {
+                            self::$last_request['ips'][$host][] = $dns_record['ip'];
+                        }
                     }
                     if (!empty($dns_record['ipv6']) && !in_array($dns_record['ipv6'], $hosts_to_check)) {
                         $hosts_to_check[] = $dns_record['ipv6'];
+                        // Remember IP.
+                        if (!in_array($dns_record['ipv6'], self::$last_request['ips'])) {
+                            self::$last_request['ips'][$host][] = $dns_record['ipv6'];
+                        }
                     }
                 }
             }
+        } else {
+            // $host contains IP.
+            // Remember IP.
+            self::$last_request['ips'][$host][] = $host;
         }
 
         foreach ($hosts_to_check as $host_item) {
@@ -2202,6 +2486,10 @@ class Helper
                     return '';
                 }
             }
+        }
+
+        if (empty(self::$last_request['ips'][$host])) {
+            self::$last_request['ips'][$host][] = $host;
         }
 
         return $url;
@@ -2274,25 +2562,36 @@ class Helper
             return $url;
         }
 
+        // Skip host with port (http://127.0.0.1:7700)
+        if (preg_match('/^https?:\/\/[^\/?#:]+:\d+([\/?#]|$)/', $url)) {
+            return $url;
+        }
+
         $pattern = '/^(https?:\/\/)([^\/?#]+:[^\/?#]+)([\/?#]+|$)/';
 
         return preg_replace($pattern, '$1[$2]$3', $url);
     }
 
-    // Get next redicred URL.
-    public static function curlGetNextRedirectedUrl($url, $throw_exception = false)
+    // Get next redicred URL and response body.
+    public static function curlGetNextRedirect($url, $throw_exception = false, $ch = null)
     {
-        $ch = curl_init();
+        $close_handle = false;
+
+        if (!$ch) {
+            $ch = curl_init();
+            \Helper::setCurlDefaultOptions($ch);
+            $close_handle = true;
+        } else {
+            //curl_setopt($ch, CURLOPT_TIMEOUT, 180);
+        }
 
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 0);
         //curl_setopt($ch, CURLOPT_MAXREDIRS, 1);
         curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
         curl_setopt($ch, CURLOPT_HEADER, 1);
-
         curl_setopt($ch, CURLOPT_URL, $url);
-        \Helper::setCurlDefaultOptions($ch);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 180);
+
         //curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         $response = curl_exec($ch);
 
@@ -2302,6 +2601,10 @@ class Helper
 
         //if ($curl_errno && $curl_errno != CURLE_TOO_MANY_REDIRECTS && !$redirected_url) {
         if ($curl_errno) {
+            // Could not connect to host.
+            // if ($curl_errno == CURLE_COULDNT_CONNECT) {
+            //     return $url;
+            // }
             if ($throw_exception) {
                 throw new \Exception('Could not check URL contents by following redirects: '.$curl_errno, 1);
             } else {
@@ -2324,8 +2627,13 @@ class Helper
         }
         //}
 
-        if (PHP_VERSION_ID < 80000) {
+        if ($close_handle && PHP_VERSION_ID < 80000) {
             \curl_close($ch);
+        }
+
+        // Remember response body.
+        if ($ch) {
+            self::$last_request['response'] = (string)substr($response ?? '', $header_size);
         }
 
         return $redirected_url;
@@ -2539,7 +2847,7 @@ class Helper
         $escaped_regex = preg_quote(implode('', $illegal_chars), '/');
 
         // https://github.com/freescout-helpdesk/freescout/issues/3377
-        $file_name = mb_convert_encoding($file_name, 'UTF-8', 'UTF-8');
+        $file_name = \Helper::mbConvertEncoding($file_name, 'UTF-8', 'UTF-8');
         $file_name = preg_replace('/[' . $escaped_regex . ']/', '_', $file_name);
         $file_name = preg_replace("/[\t\r\n]/", '', $file_name);
         // Remove unprintable characters and invalid unicode characters.
@@ -2796,7 +3104,11 @@ class Helper
 
     public static function isConsole()
     {
-        return app()->runningInConsole();
+        if (self::$is_console === null) {
+            self::$is_console = app()->runningInConsole();
+        }
+
+        return self::$is_console;
     }
 
     public static function isCron()
@@ -2828,7 +3140,7 @@ class Helper
         if (\Option::get('send_emails_problem')) {
             $flashes[] = [
                 'type'      => 'warning',
-                'text'      => __('There is a problem processing outgoing mail queue — an admin should check :%a_begin%System Status:%a_end% and :%a_begin_recommendations%Recommendations:%a_end%', ['%a_begin%' => '<a href="'.route('system').'#cron" target="_blank">', '%a_end%' => '</a>', /*'%a_begin_logs%' => '<a href="'.route('logs', ['name' => 'send_errors']).'#cron" target="_blank">',*/ '%a_begin_recommendations%' => '<a href="'.config('app.freescout_repo').'/wiki/Background-Jobs" target="_blank">']),
+                'text'      => __('There is a problem processing outgoing mail queue — an admin should check :%a_begin%System Status:%a_end% and :%a_begin_recommendations%Recommendations:%a_end%', ['%a_begin%' => '<a href="'.route('system').'#cron">', '%a_end%' => '</a>', /*'%a_begin_logs%' => '<a href="'.route('logs', ['name' => 'send_errors']).'#cron" target="_blank">',*/ '%a_begin_recommendations%' => '<a href="'.config('app.freescout_repo').'/wiki/Background-Jobs">']),
                 'unescaped' => true,
             ];
         }
@@ -3193,13 +3505,17 @@ class Helper
         }
     }
 
-    public static function carbonDateParse($string)
+    public static function carbonDateParse($string, $timezone = null)
     {
         if (empty($string)) {
             return null;
         }
         try {
-            return Carbon::parse($string);
+            if ($timezone) {
+                return Carbon::parse($string, $timezone);
+            } else {
+                return Carbon::parse($string);
+            }
         } catch (\Exception $e) {
             return null;
         }
@@ -3229,5 +3545,42 @@ class Helper
         } catch (\Exception $e) {
             // Do nothing.
         }
+    }
+
+    public static function memoryCacheEnabled()
+    {
+        return !self::isConsole();
+    }
+
+    // "key" may use "dot" notation: conversation.id
+    public static function memoryCacheGet($key)
+    {
+        if (!\Helper::memoryCacheEnabled()) {
+            return null;
+        }
+        return array_get(self::$memory_cache, $key);
+    }
+
+    // "key" may use "dot" notation: conversation.id
+    public static function memoryCachePut($key, $value)
+    {
+        if (!\Helper::memoryCacheEnabled()) {
+            return false;
+        }
+        array_set(self::$memory_cache, $key, $value);
+    }
+
+    public static function isLocalStorage($disk = '')
+    {
+        if ($disk) {
+            return \Storage::disk($disk)->getDriver()->getAdapter() instanceof \League\Flysystem\Adapter\Local;
+        } else {
+            return config('filesystems.default') == 'local';
+        }
+    }
+
+    public static function openLinksInNewTab()
+    {
+        return (bool)config('app.open_links_in_new_tab');
     }
 }

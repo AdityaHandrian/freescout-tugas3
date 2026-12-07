@@ -183,6 +183,9 @@ class Customer extends Model
      */
     public static $search_filters = [
         'mailbox',
+        'company',
+        'country',
+        'city',
     ];
 
     /**
@@ -455,7 +458,13 @@ class Customer extends Model
      *
      * @var [type]
      */
-    protected $fillable = ['first_name', 'last_name', 'company', 'job_title', 'address', 'city', 'state', 'zip', 'country', 'photo_url', 'notes', 'channel', 'channel_id', 'social_profiles'];
+    /**
+     * Channel IDs the customer has been matched by in the current process:
+     * [channel => channel_id]. Not stored in DB.
+     */
+    protected $channel_id_cache = [];
+
+    protected $fillable = ['first_name', 'last_name', 'company', 'job_title', 'address', 'city', 'state', 'zip', 'country', 'photo_url', 'notes', 'channel', 'social_profiles'];
 
     /**
      * Fields stored as JSON.
@@ -1336,7 +1345,7 @@ class Customer extends Model
         // }
         foreach ($this->fillable as $attr_name) {
             // Skip some attribues.
-            if (in_array($attr_name, ['channel', 'channel_id'])) {
+            if ($attr_name == 'channel') {
                 continue;
             }
             if (!$this->$attr_name) {
@@ -1358,6 +1367,17 @@ class Customer extends Model
         $social = self::mergeTypeValueLists($this->getSocialProfiles(), $customer2->getSocialProfiles());
         if (count($social) != count($this->getSocialProfiles())) {
             $this->setSocialProfiles($social);
+        }
+
+        // Move channel IDs before $customer2 is deleted, or CustomerObserver::deleted()
+        // removes them. A customer may hold several IDs per channel.
+        $moved = CustomerChannel::where('customer_id', $customer2->id)
+            ->update(['customer_id' => $this->id]);
+
+        // getChannels() returns nothing while `channel` is empty.
+        if ($moved && !$this->channel) {
+            $this->channel = $customer2->channel
+                ?: CustomerChannel::where('customer_id', $this->id)->orderBy('id')->value('channel');
         }
 
         $this->save();
@@ -1404,7 +1424,8 @@ class Customer extends Model
         }
 
         $file_name = md5(Hash::make($this->id)).'.jpg';
-        $dest_path = Storage::path(self::PHOTO_DIRECTORY.DIRECTORY_SEPARATOR.$file_name);
+        $storage_path = self::PHOTO_DIRECTORY.DIRECTORY_SEPARATOR.$file_name;
+        $dest_path = Storage::disk('local')->path($storage_path);
 
         $dest_dir = pathinfo($dest_path, PATHINFO_DIRNAME);
         if (!file_exists($dest_dir)) {
@@ -1418,6 +1439,8 @@ class Customer extends Model
 
         imagejpeg($resized_image, $dest_path, self::PHOTO_QUALITY);
 
+        $file_name = \Eventy::filter('customer.save_photo', $file_name, $this, $dest_path, $storage_path);
+
         return $file_name;
     }
 
@@ -1430,6 +1453,20 @@ class Customer extends Model
             Storage::delete(self::PHOTO_DIRECTORY.DIRECTORY_SEPARATOR.$this->photo_url);
         }
         $this->photo_url = '';
+    }
+
+    /**
+     * Filter a query by the exact company name.
+     * The comparison ignores the case and the leading/trailing spaces.
+     * The customers table must be present in the query.
+     */
+    public static function applyCompanyExactFilter($query, $company)
+    {
+        $company = trim($company ?? '');
+        if (!$company) {
+            return $query;
+        }
+        return $query->whereRaw('LOWER(TRIM('.\DB::getTablePrefix().'customers.company)) = LOWER(?)', [$company]);
     }
 
     public function getCountryName()
@@ -1505,7 +1542,7 @@ class Customer extends Model
     public function setPhotoFromRemoteFile($url)
     {
         // Sanitize URL.
-        try {
+        /*try {
             \Helper::sanitizeRemoteUrl($url, true);
         } catch (\Exception $e) {
             if ($e->getCode() == \Helper::EXCEPTION_UNSAFE_URL) {
@@ -1514,20 +1551,21 @@ class Customer extends Model
             } else {
                 throw $e;
             }
-        }
+        }*/
 
+        // Quick check for response code 200.
         try {
             $headers = get_headers($url);
         } catch (\Exception $e) {
             \Helper::logException($e, 'Customer::setPhotoFromRemoteFile()');
             return false;
         }
-
         if (!preg_match("/200/", $headers[0])) {
             return false;
         }
 
-        $image_data = \Helper::getRemoteFileContents($url);
+        // URL sanitizing takes place in getRemoteFileContents().
+        $image_data = \Helper::getRemoteFileContents($url, $follow_redirects = false);
 
         if (!$image_data) {
             return false;
@@ -1604,56 +1642,72 @@ class Customer extends Model
 
     public function getChannels()
     {
-        if (!$this->channel || !$this->channel_id) {
+        if (!$this->channel) {
             return collect([]);
         }
         return CustomerChannel::where('customer_id', $this->id)->get();
     }
 
+    /**
+     * Add a channel ID to the customer.
+     * A customer can have several channel IDs for the same channel.
+     * A channel ID (channel + channel_id) can belong to one customer only.
+     *
+     * @return CustomerChannel|null Null if the record already exists.
+     */
     public function addChannel($channel, $channel_id)
     {
         // We are doing this to let existing modules not to throw error
-        // and as a flag that this customer has record(s) in cucstomer_channel table.
-        if (!$this->channel || !$this->channel_id) {
+        // and as a flag that this customer has record(s) in customer_channel table.
+        if (!$this->channel) {
             $this->channel = $channel;
-            $this->channel_id = $channel_id;
             $this->save();
         }
+
         $customer_channel = CustomerChannel::where('customer_id', $this->id)
-                ->where('channel', $channel)
-                ->first();
+            ->where('channel', $channel)
+            ->where('channel_id', $channel_id)
+            ->first();
+
+        // Remember the channel ID the customer has been matched by.
+        $this->channel_id_cache[$channel] = $channel_id;
 
         if ($customer_channel) {
-            // Update channel_id.
-            if ($customer_channel->channel_id != $channel_id) {
-                try {
-                    $customer_channel->channel_id = $channel_id;
-                    $customer_channel->save();
-                } catch (\Exception $e) {
-                    // Do nothing.
-                }
-                return $customer_channel;
-            }
-        } else {
-            // Create.
-            return CustomerChannel::create($this->id, $channel, $channel_id);
+            // Already exists.
+            return null;
         }
+
+        // Create (returns null if the channel ID belongs to another customer).
+        return CustomerChannel::create($this->id, $channel, $channel_id);
     }
 
-    // Each customer can have only one record for specific CHANNEL in CustomerChannel table.
-    public function updateChannelId($channel, $new_channel_id)
+    /**
+     * Replace the current (the latest added) channel ID of the customer
+     * for the specified channel. Other channel IDs of the channel are not touched.
+     *
+     * Should not be used anymore - use addChannel() instead.
+     */
+    /*public function updateChannelId($channel, $new_channel_id)
     {
         if (!$channel || !$new_channel_id) {
             return;
         }
         try {
-            CustomerChannel::where('customer_id', $this->id)
+            $customer_channel = CustomerChannel::where('customer_id', $this->id)
                 ->where('channel', $channel)
-                ->update(['channel_id' => $new_channel_id]);
+                ->orderBy('id', 'desc')
+                ->first();
+
+            if ($customer_channel) {
+                $customer_channel->channel_id = $new_channel_id;
+                $customer_channel->save();
+            }
         } catch (\Exception $e) {
+            // We may get here if channel with $new_channel_id
+            // already exists for the customer.
             // Do nothing.
         }
-    }
+    }*/
 
     public static function getCustomerByChannel($channel, $channel_id)
     {
@@ -1662,17 +1716,66 @@ class Customer extends Model
             ->first();
 
         if ($customer_channel) {
-            return $customer_channel->customer;
+            $customer = $customer_channel->customer;
+            if ($customer) {
+                // Remember the channel ID the customer has been found by.
+                $customer->channel_id_cache[$channel] = $channel_id;
+            }
+            return $customer;
         } else {
             return null;
         }
     }
 
-    public function getChannelId($channel)
+    /**
+     * Get the channel ID to communicate with the customer via the channel.
+     *
+     * If the customer has several channel IDs for the channel,
+     * $conversation parameter should be passed.
+     * The channel ID of the conversation is returned
+     * or the latest added channel if the conversation has no (valid) channel ID.
+     */
+    public function getChannelId($channel, $conversation = null)
+    {
+        if ($conversation && $conversation->channel_id) {
+            // Rememer in cache.
+            $this->channel_id_cache[$channel] = $conversation->channel_id;
+
+            return $conversation->channel_id;
+        } else {
+            $channel_id = CustomerChannel::where('customer_id', $this->id)
+                ->where('channel', $channel)
+                ->orderBy('id', 'desc')
+                ->value('channel_id');
+
+            if ((string)$channel_id !== '') {
+                $this->channel_id_cache[$channel] = $channel_id;
+            }
+
+            return $channel_id;
+        }
+    }
+
+    /**
+     * Get the channel ID the customer has been found or added by in the current process.
+     */
+    public function getCachedChannelId($channel)
+    {
+        return $this->channel_id_cache[$channel] ?? null;
+    }
+
+    /**
+     * Get all channel IDs of the customer for the channel (the latest added first).
+     *
+     * @return array
+     */
+    public function getChannelIds($channel)
     {
         return CustomerChannel::where('customer_id', $this->id)
             ->where('channel', $channel)
-            ->value('channel_id');
+            ->orderBy('id', 'desc')
+            ->pluck('channel_id')
+            ->all();
     }
 
     public static function findCustomersBySocialProfile($type, $value, $exclude_channel = null)

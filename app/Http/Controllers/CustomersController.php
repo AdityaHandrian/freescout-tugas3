@@ -97,6 +97,18 @@ class CustomersController extends Controller
                         ->withInput();
         }
 
+        // Sanitize emails the same way they are stored (Email::sanitizeEmail()),
+        // otherwise raw values (for example, "victim"@example.com) do not match
+        // the stored emails in the checks below and the visibility check is bypassed.
+        $sanitized_emails = [];
+        foreach ((array)$request->emails as $email) {
+            $email = Email::sanitizeEmail($email);
+            if ($email) {
+                $sanitized_emails[] = $email;
+            }
+        }
+        $request->merge(['emails' => array_values(array_unique($sanitized_emails))]);
+
         $new_emails = [];
         $new_emails_change_customer = [];
         $removed_emails = [];
@@ -142,7 +154,7 @@ class CustomersController extends Controller
                     'tag_email_begin' => '<strong>',
                     'tag_email_end'   => '</strong>',
                     'customer'        => htmlspecialchars($email->customer->getFullName()),
-                    'a_begin'         => '<strong><a href="'.$email->customer->url().'" target="_blank">',
+                    'a_begin'         => '<strong><a href="'.$email->customer->url().'">',
                     'a_end'           => '</a></strong>',
                 ]).' ';
 
@@ -164,7 +176,6 @@ class CustomersController extends Controller
         }
         $nonfillable_fields = [
             'channel',
-            'channel_id',
         ];
         foreach ($nonfillable_fields as $field) {
             if (isset($request_data[$field])) {
@@ -246,6 +257,7 @@ class CustomersController extends Controller
         $query = $customer->conversations()
             ->where('customer_id', $customer->id)
             ->whereIn('mailbox_id', auth()->user()->mailboxesIdsCanView())
+            ->where('state', Conversation::STATE_PUBLISHED)
             ->orderBy('created_at', 'desc');
 
         $user = auth()->user();
@@ -267,6 +279,10 @@ class CustomersController extends Controller
      */
     public function ajaxSearch(Request $request)
     {
+        if ($request->search_by == 'company') {
+            return $this->ajaxSearchCompanies($request);
+        }
+
         $response = [
             'results'    => [],
             'pagination' => ['more' => false],
@@ -297,6 +313,7 @@ class CustomersController extends Controller
         $customers_query = Customer::select($select_list);
 
         if ($join_emails) {
+            // Allow to search customers without emails.
             if ($request->allow_non_emails) {
                 $customers_query->leftJoin('emails', 'customers.id', '=', 'emails.customer_id');
             } else {
@@ -393,6 +410,52 @@ class CustomersController extends Controller
     }
 
     /**
+     * Search for the existing company names (used by the Company field of the customer form).
+     */
+    protected function ajaxSearchCompanies(Request $request)
+    {
+        $response = [
+            'results'    => [],
+            'pagination' => ['more' => false],
+        ];
+
+        $q = is_string($request->q) ? trim($request->q) : '';
+
+        $user = auth()->user();
+        $limited_visibility = config('app.limit_user_customer_visibility') && !$user->isAdmin();
+
+        $companies_query = Customer::select('customers.company')
+            ->whereNotNull('customers.company')
+            ->where('customers.company', '<>', '');
+
+        if ($q !== '') {
+            $companies_query->where('customers.company', \Helper::isPgSql() ? 'ilike' : 'like', '%'.$q.'%');
+        }
+
+        if ($limited_visibility) {
+            // Do not reveal companies of the customers the user can not see.
+            $companies_query->join('conversations', 'conversations.customer_id', '=', 'customers.id');
+            $companies_query->whereIn('conversations.mailbox_id', $user->mailboxesIdsCanView());
+        }
+
+        $companies = $companies_query
+            ->groupBy('customers.company')
+            ->orderBy('customers.company')
+            ->paginate(20);
+
+        foreach ($companies as $customer) {
+            $response['results'][] = [
+                'id'   => $customer->company,
+                'text' => $customer->company,
+            ];
+        }
+
+        $response['pagination']['more'] = $companies->hasMorePages();
+
+        return \Response::json($response);
+    }
+
+    /**
      * Ajax controller.
      */
     public function ajax(Request $request)
@@ -408,6 +471,13 @@ class CustomersController extends Controller
 
             // Change conversation customer.
             case 'create':
+                // Sanitize email the same way it is stored, otherwise the checks below
+                // work with a value which differs from the stored one.
+                $sanitized_email = Email::sanitizeEmail($request->email);
+                if ($sanitized_email) {
+                    $request->merge(['email' => $sanitized_email]);
+                }
+
                 $validator_config = [
                     'first_name' => 'required|string|max:255',
                     'last_name'  => 'nullable|string|max:255',
@@ -444,6 +514,8 @@ class CustomersController extends Controller
                 if (!$response['msg']) {
                     $customer = Customer::create($request->email, $request->all());
                     if ($customer) {
+                        session()->put('user_created_customer', $customer->id);
+
                         $response['email']  = $request->email;
                         $response['status'] = 'success';
                     }

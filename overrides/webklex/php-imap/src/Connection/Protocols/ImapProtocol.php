@@ -40,9 +40,29 @@ class ImapProtocol extends Protocol {
      */
     public $host = '';
 
+    /**
+     * Greeting text received from remote IMAP server.
+     */
+    public $greeting = '';
+
     public static $output_debug_log = true;
     public static $debug_log = '';
     public static $last_connected_check = 0;
+
+    /**
+     * Last NO/BAD/BYE response received from the server.
+     * @var string
+     */
+    public static $last_error = '';
+
+    /**
+     * Set when a read from the stream failed (timeout / connection dropped).
+     * Once the stream is in this state any further request would just wait for
+     * another full socket timeout, so connected() and logout() do not talk to it.
+     * https://github.com/freescout-help-desk/freescout/issues/5724
+     * @var bool
+     */
+    protected $stream_dead = false;
 
     /**
      * Imap constructor.
@@ -83,16 +103,43 @@ class ImapProtocol extends Protocol {
             }
         }
         $port = $port === null ? 143 : $port;
-        try {
-            $this->stream = $this->createStream($transport, $host, $port, $this->connection_timeout);
-            if (!$this->assumedNextLine('* OK')) {
-                throw new ConnectionFailedException('connection refused');
+
+        // Retry on transient errors (connection or greeting timeout).
+        // https://github.com/freescout-help-desk/freescout/issues/5713
+        $retries = max(0, (int)config('imap.options.connect_retries', 1));
+        $retry_delay = max(0, (int)config('imap.options.connect_retry_delay', 2));
+        $attempt = 0;
+
+        while (true) {
+            // Only failures while establishing the socket or waiting for
+            // the greeting are considered transient.
+            $transient = true;
+            try {
+                $this->stream_dead = false;
+                $this->stream = $this->createStream($transport, $host, $port, $this->connection_timeout);
+                $this->greeting = $this->nextLine();
+                $transient = false;
+                if (!$this->assumedNextLine('* OK', $this->greeting)) {
+                    throw new ConnectionFailedException('connection refused');
+                }
+                if ($encryption == 'starttls') {
+                    $this->enableStartTls();
+                }
+                break;
+            } catch (Exception $e) {
+                if ($transient && $attempt < $retries) {
+                    $attempt++;
+                    if ($this->stream) {
+                        @fclose($this->stream);
+                        $this->stream = null;
+                    }
+                    if ($retry_delay) {
+                        sleep($retry_delay);
+                    }
+                    continue;
+                }
+                throw new ConnectionFailedException('connection failed - '.$e->getMessage(), 0, $e);
             }
-            if ($encryption == 'starttls') {
-                $this->enableStartTls();
-            }
-        } catch (Exception $e) {
-            throw new ConnectionFailedException('connection failed - '.$e->getMessage(), 0, $e);
         }
     }
 
@@ -121,6 +168,7 @@ class ImapProtocol extends Protocol {
         // https://github.com/stevebauman/php-imap/commit/9f661abf7a284871f53ec93984ca48851be7728d#diff-fa4f22d9f79d3e4dd1e5352f5e967291c02a7b3a39e32a0282d9b7d85c707c5aL123
         $line = fgets($this->stream);
         if ($line === false) {
+            $this->stream_dead = true;
             throw new RuntimeException('no response');
         }
 
@@ -174,14 +222,23 @@ class ImapProtocol extends Protocol {
     }
 
     /**
+     * Get the last NO/BAD/BYE response received from the server.
+     * It is reset on every readResponse() call, so it has to be read
+     * right after the request which is being checked.
+     */
+    public static function getLastError() {
+        return self::$last_error;
+    }
+
+    /**
      * Get the next line and check if it starts with a given string
      * @param string $start
      *
      * @return bool
      * @throws RuntimeException
      */
-    protected function assumedNextLine(string $start): bool {
-        return strpos($this->nextLine(), $start) === 0;
+    protected function assumedNextLine(string $start, $next_line = ''): bool {
+        return strpos($next_line ?: $this->nextLine(), $start) === 0;
     }
 
     /**
@@ -329,6 +386,9 @@ class ImapProtocol extends Protocol {
     public function readResponse(string $tag, bool $dontParse = false) {
         $lines = [];
         $tokens = null; // define $tokens variable before first use
+
+        self::$last_error = '';
+
         do {
             $readAll = $this->readLine($tokens, $tag, $dontParse);
             $lines[] = $tokens;
@@ -343,6 +403,13 @@ class ImapProtocol extends Protocol {
         if ($tokens[0] == 'OK') {
             return $lines ? $lines : true;
         } elseif ($tokens[0] == 'NO' || $tokens[0] == 'BAD' || $tokens[0] == 'BYE') {
+            // Remember the response, otherwise it's lost completely: callers
+            // receive just "false" and can't tell a rejected command from an
+            // empty result.
+            self::$last_error = trim(implode(' ', array_filter($tokens, function ($token) {
+                return is_scalar($token);
+            })));
+
             return false;
         }
 
@@ -509,13 +576,18 @@ class ImapProtocol extends Protocol {
     public function logout(): bool {
         $result = false;
         if ($this->stream) {
-            try {
-                $result = $this->requestAndResponse('LOGOUT', [], true);
-            } catch (Exception $e) {}
-            fclose($this->stream);
+            // Do not send LOGOUT over a stream which has already timed out:
+            // it would only wait for another full socket timeout.
+            if (!$this->stream_dead) {
+                try {
+                    $result = $this->requestAndResponse('LOGOUT', [], true);
+                } catch (Exception $e) {}
+            }
+            @fclose($this->stream);
             $this->stream = null;
             $this->uid_cache = null;
         }
+        $this->stream_dead = false;
 
         return $result !== false;
     }
@@ -526,6 +598,10 @@ class ImapProtocol extends Protocol {
      * @return bool
      */
     public function connected(): bool {
+        // Stream has already timed out - no need to send NOOP to find that out.
+        if ($this->stream_dead) {
+            return false;
+        }
         if ((bool)$this->stream) {
             $time = time();
             if (self::$last_connected_check+1 < $time) {
@@ -533,7 +609,15 @@ class ImapProtocol extends Protocol {
                     self::$last_connected_check = $time;
                     return true;
                 }
-                $response = $this->requestAndResponse('NOOP');
+                try {
+                    $response = $this->requestAndResponse('NOOP');
+                } catch (Exception $e) {
+                    // Timed out or closed stream: report "not connected" instead of throwing,
+                    // so that callers (checkConnection() etc.) can reconnect.
+                    // https://github.com/freescout-help-desk/freescout/issues/5724
+                    $this->stream_dead = true;
+                    return false;
+                }
                 // https://github.com/Webklex/php-imap/pull/449
                 if ($response === false) {
                     return false;
@@ -764,10 +848,17 @@ class ImapProtocol extends Protocol {
      * @throws RuntimeException
      */
     public function content($uids, string $rfc = "RFC822", $uid = IMAP::ST_UID): array {
-        // iCloud requires BODY[TEXT] instead of RFC822.TEXT.
-        // https://github.com/freescout-help-desk/freescout/issues/4202#issuecomment-2315369990
-        // https://github.com/Webklex/php-imap/commit/d4df579fbbe22bb5eca10b7bb3c0192b1f9a5bf7
-        if (strtolower(trim($this->host)) == 'imap.mail.me.com') {
+        // Some servers do not support RFC822.TEXT or return header+text_body.
+        // BODY[TEXT] may automatically mark emails as read.
+        if (
+            // iCloud requires BODY[TEXT] instead of RFC822.TEXT.
+            // https://github.com/freescout-help-desk/freescout/issues/4202#issuecomment-2315369990
+            // https://github.com/Webklex/php-imap/commit/d4df579fbbe22bb5eca10b7bb3c0192b1f9a5bf7
+            (strtolower(trim($this->host)) == 'imap.mail.me.com')
+            // Stalwart.
+            // https://github.com/freescout-help-desk/freescout/issues/5581
+            || ($this->greeting && stripos($this->greeting, 'Stalwart') !== false)
+        ) {
             $item = "BODY[TEXT]";
         } else {
             $item = "$rfc.TEXT";

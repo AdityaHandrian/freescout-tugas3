@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Mail\ReplyToCustomer;
 use App\Customer;
+use App\Mailbox;
 use App\SendLog;
 use App\Thread;
 use App\Misc\SwiftGetSmtpQueueId;
@@ -28,6 +29,10 @@ class SendReplyToCustomer implements ShouldQueue
 
     // Needed to show proper signature when conversation is being moved between mailboxes.
     public $mailbox_change_history = [];
+
+    // Mailbox the conversation was in when the reply was sent.
+    // https://github.com/freescout-help-desk/freescout/issues/4987
+    public $mailbox_id = null;
 
     private $failures = [];
     private $recipients = [];
@@ -57,6 +62,7 @@ class SendReplyToCustomer implements ShouldQueue
         $this->threads = $threads;
         // Recipient.
         $this->customer = $customer;
+        $this->mailbox_id = $conversation->mailbox_id ?? null;
     }
 
     /**
@@ -74,7 +80,18 @@ class SendReplyToCustomer implements ShouldQueue
             return;
         }
 
-        $mailbox = $this->conversation->mailbox;
+        // The job runs after the undo delay (or on a retry), and the conversation may have
+        // been moved to another mailbox in the meantime. We need to send from the mailbox the reply
+        // was written using its From address, SMTP settings and signature.
+        // We do it only on the first attempt: if sending failed or if the conversation was moved.
+        // Retries use the new mailbox.
+        $mailbox = null;
+        if ($this->mailbox_id && $this->mailbox_id != $this->conversation->mailbox_id && $this->attempts() <= 1) {
+            $mailbox = Mailbox::find($this->mailbox_id);
+        }
+        if (!$mailbox) {
+            $mailbox = $this->conversation->mailbox;
+        }
 
         // Mailbox may be deleted.
         if (!$mailbox) {
@@ -163,13 +180,35 @@ class SendReplyToCustomer implements ShouldQueue
             }
         }
 
+        // The thread which the reply is sent in reply to.
+        // This is the last customer thread, and if there are no customer threads yet
+        // (conversation has been started by an agent and the customer has not replied),
+        // this is the previous reply sent by an agent. Without it follow-up emails have
+        // no In-Reply-To and References headers and are not threaded by the recipients.
+        // https://github.com/freescout-help-desk/freescout/issues/5726
+        $prev_reply_to_thread = $last_customer_thread;
+        if (!$new && !$prev_reply_to_thread) {
+            $i = 0;
+            foreach ($this->threads as $thread) {
+                if ($i > 0 && $thread->type == Thread::TYPE_MESSAGE) {
+                    $prev_reply_to_thread = $thread;
+                    break;
+                }
+                $i++;
+            }
+        }
+
         // In-Reply-To and References headers.
         $references = '';
-        if (!$new && !empty($last_customer_thread) && $last_customer_thread->message_id) {
+        if (!$new
+            && !empty($prev_reply_to_thread)
+            // Message-ID of a user thread is always generated.
+            && ($prev_reply_to_thread->isUserMessage() || $prev_reply_to_thread->message_id)
+        ) {
 
             // Always put real Message-ID into In-Reply-To field.
             // https://github.com/freescout-help-desk/freescout/issues/5620
-            $headers['In-Reply-To'] = '<'.$last_customer_thread->getMessageId().'>';
+            $headers['In-Reply-To'] = '<'.$prev_reply_to_thread->getMessageId().'>';
             //$headers['References'] = '<'.$last_customer_thread->message_id.'>';
             // https://github.com/freescout-helpdesk/freescout/issues/3175
             $i = 0;
@@ -205,8 +244,8 @@ class SendReplyToCustomer implements ShouldQueue
                     $recent[] = $reference;
                 }
 
-                // Append the last.
-                if (!empty($references_array[count($references_array)-1])) {
+                // Append the last (unless it is the first one, already added above).
+                if (count($references_array) > 1 && !empty($references_array[count($references_array)-1])) {
                     $recent[] = $references_array[count($references_array)-1];
                 }
 
@@ -298,9 +337,18 @@ class SendReplyToCustomer implements ShouldQueue
             $this->customer_email = $this->last_thread->getToArray()[0] ?: $this->conversation->customer_email;
         }
 
-        // For phone conversations we may need to get customer email.
+        // Chat conversation: the reply is sent to the email address chosen
+        // by the agent (saved in the thread).
+        if ($this->conversation->isChat()) {
+            $chat_to_array = $this->last_thread->getToArray();
+            if (!empty($chat_to_array[0])) {
+                $this->customer_email = $chat_to_array[0];
+            }
+        }
+
+        // For phone and chat conversations we may need to get customer email.
         // https://github.com/freescout-helpdesk/freescout/issues/3270
-        if (!$this->customer_email && $this->conversation->isPhone()) {            
+        if (!$this->customer_email && ($this->conversation->isPhone() || $this->conversation->isChat())) {
             $this->customer_email = $this->conversation->customer->getMainEmail();
             if (!$this->customer_email) {
                 return;
@@ -538,7 +586,7 @@ class SendReplyToCustomer implements ShouldQueue
 
                 try {
                     // https://github.com/freescout-helpdesk/freescout/issues/3502
-                    $imap_sent_folder = mb_convert_encoding($imap_sent_folder, "UTF7-IMAP", "UTF-8");
+                    $imap_sent_folder = \Helper::mbConvertEncoding($imap_sent_folder, "UTF7-IMAP", "UTF-8");
 
                     // https://github.com/Webklex/php-imap/issues/380
                     if (method_exists($client, 'getFolderByPath')) {
@@ -637,12 +685,18 @@ class SendReplyToCustomer implements ShouldQueue
      */
     public function failed(\Exception $e)
     {
+        // failed() is called by unserializing the original queue payload.
+        if (!$this->last_thread && $this->threads && count($this->threads)) {
+            $this->threads = Thread::sortThreads($this->threads);
+            $this->last_thread = $this->threads->first();
+        }
+
         activity()
            ->causedBy($this->customer)
            ->withProperties([
                 'error'    => $e->getMessage().'; File: '.$e->getFile().' ('.$e->getLine().')',
                 'to'       => $this->customer_email,
-                'conversation'   => '#'.$this->conversation->number.'-'.$this->last_thread->id,
+                'conversation'   => '#'.$this->conversation->number.'-'.($this->last_thread ? $this->last_thread->id : ''),
             ])
            ->useLog(\App\ActivityLog::NAME_EMAILS_SENDING)
            ->log(\App\ActivityLog::DESCRIPTION_EMAILS_SENDING_ERROR_TO_CUSTOMER);

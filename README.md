@@ -39,6 +39,8 @@ If you want to support the project feel free to **star this repository**. It hel
   * Multilingual (translated into 33 languages).
   * Seamless email integration (via SMTP, IMAP, POP3, etc).
   * Modern OAuth authentication for Microsoft Office 365 and Google Workspace.
+  * [Progressive Web App](https://freescout.net/progressive-app/) for phones and desktops (installable from browser and sending Web Push notifications).
+  * Native [S3 storage](https://github.com/freescout-help-desk/S3Storage) support.
   * Fully supports screen readers (for visually impaired).
   * Web installer & updater.
   * Starred conversations.
@@ -66,7 +68,7 @@ Mobile apps support the same functionality and modules as the web version of you
 
 <a href="https://freescout.net/android-app/" target="_blank" rel="nofollow"><img alt="Android App" src="https://freescout-helpdesk.github.io/img/apps/android.png" width="200px" /></a> <a href="https://freescout.net/ios-app/" target="_blank" rel="nofollow"><img alt="iOS App" src="https://freescout-helpdesk.github.io/img/apps/ios.png?v=1" width="200px" /></a>
 
-[MacOS Menu Bar App](https://github.com/jonalaniz/scouter)
+[Progressive Web App for phones and desktops](https://freescout.net/progressive-app/) | [MacOS Menu Bar App](https://github.com/jonalaniz/scouter)
 
 ## Requirements
 
@@ -84,6 +86,7 @@ There are no minimum system requirements (CPU / RAM) – FreeScout will run on a
 
 ## Images & One-Click Installs
 
+* [Ubuntu](https://github.com/freescout-help-desk/freescout/wiki/Installation-Guide#interactive-installation-bash-script-ubuntu) — Bash script
 * [Docker Image](https://freescout.net/docker/)
 * [Pikapods](https://freescout.net/pikapods/) — Open-source apps hosting (Fully managed)
 * [Zenith](https://freescout.net/zenith/) — Open-source apps hosting (Fully managed)
@@ -91,7 +94,7 @@ There are no minimum system requirements (CPU / RAM) – FreeScout will run on a
 * [Softaculous](http://www.softaculous.com/apps/customersupport/FreeScout) — cPanel, Plesk, ISPmanager, H-Sphere, DirectAdmin, InterWorx
 * [Fantastico](http://ff3.netenberg.com/visitors/scripts/freescout/view) — cPanel, DirectAdmin, ISP Manager, ISP Config
 * [Cloudron](https://cloudron.io/store/net.freescout.cloudronapp.html)
-* [Ubuntu](https://github.com/freescout-help-desk/freescout/wiki/Installation-Guide#interactive-installation-bash-script-ubuntu) — Bash script
+* [Microsoft Image](http://freescout.net/microsoft-image/)
 
 [More one-click installs…](https://freescout.net/one-click-installs/)
 
@@ -130,7 +133,7 @@ Conversation:
 
 ![Conversation](https://freescout-helpdesk.github.io/img/screenshots/conversation.png)
 
-Drafting reply with AI:
+Drafting replies with AI:
 
 ![Mailbox connection settings page](https://freescout-helpdesk.github.io/img/screenshots/draft-reply-with-ai.png)
 

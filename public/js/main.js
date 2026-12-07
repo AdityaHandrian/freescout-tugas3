@@ -25,6 +25,8 @@ var fs_checkbox_shift_last_checked = null;
 var upload_in_progress = false;
 var audio_chat;
 var autoplay_msg_shown = false;
+// Remember recipients rendered by the server to restore them after discarding a draft.
+var fs_reply_recipients = null;
 
 var FS_STATUS_CLOSED = 3;
 
@@ -32,6 +34,7 @@ var FS_STATUS_CLOSED = 3;
 var poly;
 // List of funcions preparin data for polycast receive request
 var poly_data_closures = [];
+var conv_list_polling_set = false;
 
 var fs_select2_config = {
 	//containerCssClass: "select2-multi-container", // select2-with-loader
@@ -238,6 +241,108 @@ var EditorRemoveFormatButton = function (context) {
 	return button.render();   // return button as jquery object
 }
 
+function editorPlainTextPasteStorageKey()
+{
+	var user_id = getGlobalAttr('auth_user_id');
+
+	if (!user_id) {
+		return '';
+	}
+
+	return 'editor_plain_text_paste_'+user_id;
+}
+
+function editorPlainTextPasteEnabled()
+{
+	var key = editorPlainTextPasteStorageKey();
+
+	if (!key) {
+		return false;
+	}
+
+	return localStorageGet(key) == '1';
+}
+
+function editorPlainTextPasteSet(enabled)
+{
+	var key = editorPlainTextPasteStorageKey();
+
+	if (!key) {
+		return;
+	}
+
+	if (enabled) {
+		localStorageSet(key, '1');
+	} else {
+		localStorageRemove(key);
+	}
+}
+
+var EditorRemoveFormatPasteButton = function (context) {
+	if (convIsChat()) {
+		return EditorRemoveFormatButton(context);
+	}
+
+	var ui = $.summernote.ui;
+	var plain_text_enabled = editorPlainTextPasteEnabled();
+
+	var button = ui.buttonGroup({
+		className: 'note-remove-format',
+	    children: [
+			ui.button({
+				className: 'note-remove-format-btn',
+				contents: '<i class="note-icon-close"></i>',
+				tooltip: Lang.get("messages.remove_format"),
+				container: 'body',
+				click: function () {
+					context.invoke('removeFormat');
+				}
+			}),
+			ui.button({
+				className: 'dropdown-toggle',
+				contents: '<span class="note-icon-caret"></span>',
+				tooltip: Lang.get("messages.paste_as_plain_text"),
+				container: 'body',
+				data: {
+					toggle: 'dropdown'
+				}
+			}),
+			ui.dropdown([
+				ui.button({
+					className: 'editor-plain-text-paste-toggle',
+					contents: '<span class="editor-plain-text-paste-state">'+(plain_text_enabled ? '&#9745;' : '&#9744;')+'</span> '+htmlEscape(Lang.get("messages.paste_as_plain_text")),
+					click: function (e) {
+						var enabled = !editorPlainTextPasteEnabled();
+						editorPlainTextPasteSet(enabled);
+						$(e.currentTarget).find('.editor-plain-text-paste-state:first').html(enabled ? '&#9745;' : '&#9744;');
+					}
+				})
+			])
+		]
+	});
+
+	return button.render();
+}
+
+function editorConversationToolbar(toolbar)
+{
+	var result = [];
+
+	for (var group_i = 0; group_i < toolbar.length; group_i++) {
+		var buttons = toolbar[group_i][1].slice(0);
+
+		for (var button_i = 0; button_i < buttons.length; button_i++) {
+			if (buttons[button_i] == 'removeformat') {
+				buttons[button_i] = 'removeformatpaste';
+			}
+		}
+
+		result.push([toolbar[group_i][0], buttons]);
+	}
+
+	return result;
+}
+
 var EditorListsButton = function (context) {
 	var ui = $.summernote.ui;
 
@@ -287,6 +392,12 @@ $(document).ready(function(){
 	// Floating alerts
 	fsFloatingAlertsInit();
 
+	// Time zone select with search and offset badges
+	initTimezoneSelect();
+
+	// Company select with the search among existing companies
+	initCompanySelect();
+
 	// Editor
 	(function($) {
 		if (typeof($.summernote) != "undefined") {
@@ -319,6 +430,19 @@ $(document).ready(function(){
 		e.preventDefault();
 	});
 
+	// Icons acting as buttons (role="button" on span/i): Enter and Space click them, like a real button.
+	// Space on a dropdown toggle is left to Bootstrap, which already opens it.
+	$(document).on('keydown', 'span[role="button"][tabindex], i[role="button"][tabindex]', function(e) {
+		if ((e.which != 13 && e.which != 32) || (e.originalEvent && e.originalEvent.repeat)) {
+			return;
+		}
+		if (e.which == 32 && $(this).is('[data-toggle="dropdown"]')) {
+			return;
+		}
+		e.preventDefault();
+		$(this).click();
+	});
+
 	//applyVoidLinks();
 	$('ul.customer-contacts a.contact-main').click(function(e) {
 		copyToClipboard($(this).text());
@@ -338,6 +462,89 @@ $(document).ready(function(){
 		e.preventDefault();
 	});
 }*/
+
+// Company select of the customer form: search among the existing companies or enter a new one.
+function initCompanySelect()
+{
+	var $select = $('select#company:not(.select2-hidden-accessible)');
+
+	if (!$select.length || typeof($.fn.select2) == 'undefined') {
+		return;
+	}
+
+	$select.select2({
+		placeholder: $select.attr('data-placeholder'),
+		allowClear: true,
+		tags: true,
+		// Do not load the list of companies when the dropdown is opened.
+		minimumInputLength: 1,
+		ajax: {
+			url: laroute.route('customers.ajax_search'),
+			dataType: 'json',
+			delay: 250,
+			cache: true,
+			data: function (params) {
+				return {
+					q: params.term,
+					search_by: 'company',
+					page: params.page
+				};
+			}
+		},
+		createTag: function (params) {
+			var term = $.trim(params.term);
+
+			// Company name is limited to 255 characters.
+			if (term === '' || term.length > 255) {
+				return null;
+			}
+			return {
+				id: term,
+				text: term,
+				newOption: true
+			};
+		}
+	});
+}
+
+// Searchable time zone select: zone name on the left, current UTC offset badge on the right.
+function initTimezoneSelect()
+{
+	var $select = $('select#timezone:not(.select2-hidden-accessible)');
+
+	if (!$select.length || typeof($.fn.select2) == 'undefined') {
+		return;
+	}
+
+	function template(state) {
+		if (!state.id || !state.element) {
+			return state.text;
+		}
+		var $option = $(state.element);
+		var $result = $('<span class="tz-option"></span>');
+
+		$result.append($('<span class="tz-name"></span>').text($option.data('name')));
+		$result.append($('<span class="tz-offset"></span>').text($option.data('offset')));
+
+		return $result;
+	}
+
+	$select.select2({
+		templateResult: template,
+		templateSelection: template,
+		matcher: function(params, data) {
+			var term = $.trim(params.term || '').toLowerCase().replace(/_/g, ' ');
+
+			if (term === '') {
+				return data;
+			}
+			if (typeof(data.text) === 'undefined') {
+				return null;
+			}
+			return data.text.toLowerCase().indexOf(term) > -1 ? data : null;
+		}
+	});
+}
 
 function initMuteMailbox()
 {
@@ -554,6 +761,18 @@ function summernoteInit(selector, new_options)
 	if (typeof(new_options) == "undefined") {
 		new_options = {};
 	}
+
+	// Initialize editors one by one if selector matches multiple elements.
+	// Otherwise jQuery getters like $el.summernote('code') return data
+	// of the first element only and setters like $el.val() affect all elements.
+	var $els = $(selector);
+	if ($els.length > 1) {
+		$els.each(function() {
+			summernoteInit(this, new_options);
+		});
+		return;
+	}
+
 	var buttons = {
 		removeformat: EditorRemoveFormatButton,
 		lists: EditorListsButton
@@ -632,10 +851,15 @@ function summernoteInit(selector, new_options)
 // To save data when editing the code directly
 function fsFixEditorCodeSaving($el)
 {
-	$el.next().children().find('.note-codable').on('blur', function() {
-		if ($el.summernote('codeview.isActivated')) {
-			$el.val($el.summernote('code'));
-		}
+	// Process each editor separately.
+	$el.each(function() {
+		var $editor = $(this);
+
+		$editor.next().children().find('.note-codable').on('blur', function() {
+			if ($editor.summernote('codeview.isActivated')) {
+				$editor.val($editor.summernote('code'));
+			}
+		});
 	});
 }
 
@@ -897,7 +1121,7 @@ function multiInputInit()
 	    	if ($(this).parents('.multi-container:first').children('.multi-item').length > 1) {
 	    		$(this).parents('.multi-item:first').remove();
 	    	} else {
-	    		$(this).parents('.multi-item:first').children(':input').val('');
+	    		$(this).parents('.multi-item:first').find('input').val('');
 	    	}
 	    	e.preventDefault();
 		});
@@ -1035,10 +1259,19 @@ function showFloatingAlert(type, msg, no_autohide)
 	}
 
 	var html = '<div class="alert alert-'+alert_class+' alert-floating">'+
-        '<div><i class="glyphicon glyphicon-'+icon+'"></i>'+htmlEscape(msg)+'</div>'+
+        '<div><i class="glyphicon glyphicon-'+icon+'"></i>'+processMarkup(htmlEscape(msg))+'</div>'+
         '</div>';
     $('body:first').append(html);
     fsFloatingAlertsInit();
+}
+
+function processMarkup(text)
+{
+	return text
+		// Links: [Example](https://example.org)
+		.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>')
+		// New lines to <br><br>
+		.replace(/\r?\n/g, '<br><br>');
 }
 
 function initConversation()
@@ -1121,6 +1354,43 @@ function initConversation()
 				});
 			// }
 			// e.preventDefault();
+		});
+
+		// Change conversation priority
+		jQuery(".conv-priority-list li > a").click(function(e) {
+			e.preventDefault();
+
+			var link = $(this);
+
+			if (link.parent().hasClass('active')) {
+				return;
+			}
+
+			fsAjax({
+				action: 'conversation_change_priority',
+				priority: link.attr('data-priority'),
+				conversation_id: getGlobalAttr('conversation_id')
+			},
+			laroute.route('conversations.ajax'),
+			function(response) {
+				if (isAjaxSuccess(response)) {
+					var switcher = $('#conv-priority');
+					var button = switcher.children('.conv-priority-btn');
+
+					switcher.attr('title', response.title).attr('data-original-title', response.title);
+					button.attr('aria-label', response.title);
+					if (response.style) {
+						button.attr('style', response.style).addClass('conv-priority-colored');
+					} else {
+						button.removeAttr('style').removeClass('conv-priority-colored');
+					}
+					switcher.find('.conv-priority-list li').removeClass('active');
+					switcher.find('.conv-priority-list li > a[data-priority="' + response.priority + '"]').parent().addClass('active');
+				} else {
+					showAjaxError(response);
+				}
+				loaderHide();
+			});
 		});
 
 		// Restore conversation
@@ -1292,6 +1562,37 @@ function initConversation()
 			e.preventDefault();
 		});
 
+		// Open thread menu upwards if it does not fit below.
+		// #app has overflow: hidden, so the menu of the last thread
+		// is cut off at the bottom of the page and can't be scrolled to.
+		$(document).on('shown.bs.dropdown', '.thread-options', function() {
+			var dropdown = $(this);
+			var menu = dropdown.children('.dropdown-menu:first')[0];
+			if (!menu) {
+				return;
+			}
+			// The menu is hidden below the window and cut off below #app,
+			// which can be shorter than the window (x_embed).
+			var page = document.getElementById('app').getBoundingClientRect();
+			var down = menu.getBoundingClientRect();
+			if (down.bottom <= Math.min(document.documentElement.clientHeight, page.bottom)) {
+				return;
+			}
+			// Bootstrap triggers this event right after showing the menu,
+			// so it is moved before it is painted.
+			dropdown.addClass('thread-options-up');
+			var up = menu.getBoundingClientRect();
+			// The navbar is drawn over the content.
+			var top = dropdown.closest('.content-2col')[0].getBoundingClientRect().top;
+			// Keep the menu upwards if it fits in the window there, or if the window is too low
+			// for both sides, but below #app cuts it off while above it can be scrolled to.
+			if (up.top < Math.max(0, top) && (down.bottom <= page.bottom || up.top < top)) {
+				dropdown.removeClass('thread-options-up');
+			}
+		}).on('hidden.bs.dropdown', '.thread-options', function() {
+			$(this).removeClass('thread-options-up');
+		});
+
 		// Edit subject
 		jQuery(".conv-subjtext").click(function(e){
 	    	$(this).addClass('conv-subj-editing');
@@ -1361,8 +1662,9 @@ function initConversation()
 		starConversationInit();
 		maybeShowStoredNote();
 		maybeShowDraft();
-		processLinks();
+		//processLinks();
 		initConvSettings();
+		initConvCol();
 
 		// Show reply form in chat mode
 		if (is_chat_mode && !$('.conv-action.inactive:first').length) {
@@ -1765,6 +2067,7 @@ function convEditorInit()
 	    savedraft: EditorSaveDraftButton,
 	    discard: EditorDiscardButton,
 	    removeformat: EditorRemoveFormatButton,
+	    removeformatpaste: EditorRemoveFormatPasteButton,
 	    lists: EditorListsButton
 	});
 
@@ -1775,7 +2078,7 @@ function convEditorInit()
 		dialogsFade: true,
 		disableResizeEditor: true,
 		followingToolbar: false,
-		toolbar: fsApplyFilter('conversation.editor_toolbar', fs_conv_editor_toolbar),
+		toolbar: editorConversationToolbar(fsApplyFilter('conversation.editor_toolbar', fs_conv_editor_toolbar)),
 		buttons: fs_conv_editor_buttons,
 		// Disable inserting HR tag.
 		// https://github.com/freescout-help-desk/freescout/issues/4909
@@ -1811,14 +2114,15 @@ function convEditorInit()
 	    }
 	};
 
-	// Allow to insert only plain text in chats
-	if (convIsChat()) {
-		options.callbacks.onPaste = function (e) {
-	        var bufferText = ((e.originalEvent || e).clipboardData || window.clipboardData).getData('Text');
-	        e.preventDefault();
-	        document.execCommand('insertText', false, bufferText);
-	    };
-	}
+	// Allow plain-text paste in chats and when enabled by the user.
+	options.callbacks.onPaste = function (e) {
+		if (!convIsChat() && !editorPlainTextPasteEnabled()) {
+			return;
+		}
+		var bufferText = ((e.originalEvent || e).clipboardData || window.clipboardData).getData('Text');
+		e.preventDefault();
+		document.execCommand('insertText', false, bufferText);
+	};
 
 	options = fsApplyFilter('editor.options', options);
 
@@ -1968,6 +2272,14 @@ function generateDummyId()
 function editorSendFile(file, attach, is_conv, editor_id, container)
 {
 	if (!file || typeof(file.type) == "undefined") {
+		return false;
+	}
+	var max_upload_size = parseInt(getGlobalAttr('max_upload_size'));
+	if (max_upload_size && file.size > max_upload_size) {
+		showFloatingAlert('error', Lang.get("messages.file_too_large", {
+			name: file.name,
+			max_size: formatBytes(max_upload_size)
+		}));
 		return false;
 	}
 	if (typeof(container) == "undefined") {
@@ -2220,6 +2532,8 @@ function initReplyForm(load_attachments, init_customer_selector, is_new_conv)
 {
 	$(document).ready(function() {
 
+		rememberReplyRecipients();
+
 		convEditorInit();
 		if (typeof(load_attachments) != "undefined") {
 			loadAttachments();
@@ -2303,6 +2617,7 @@ function initReplyForm(load_attachments, init_customer_selector, is_new_conv)
 	    	fs_processing_send_reply = true;
 
 	    	var button = $(this);
+			var editor = $('#body');
 
 	    	// Validate before sending
 	    	form = $(".form-reply:first");
@@ -2310,11 +2625,11 @@ function initReplyForm(load_attachments, init_customer_selector, is_new_conv)
 			// Sync Summernote's empty-HTML state to the textarea before validation so that
 			// data-parsley-required treats visually-empty content (e.g. <div><br></div>)
 			// the same as a truly empty field (issue #4590).
-			if (typeof $.fn.summernote !== 'undefined' && $('#body').length) {
-				var body_code = $('#body').summernote('code');
+			if (typeof $.fn.summernote !== 'undefined' && editor.length) {
+				var body_code = editor.summernote('code');
 				body_code = body_code.replace(/<(?!img\b)[^>]+>/gi, '').replace(/&nbsp;/gi, '');
 				if (!$.trim(body_code)) {
-					$('#body').val('');
+					editor.val('');
 				}
 			}
 
@@ -2340,6 +2655,25 @@ function initReplyForm(load_attachments, init_customer_selector, is_new_conv)
 	    		return;
 	    	}
 
+			// Convert last entered text into link if needed.
+			// https://github.com/freescout-help-desk/freescout/issues/5280
+			var word = editor.summernote('createRange').getWordRange();
+			var url = word.toString();
+			if (/^https?:\/\/\S+$/i.test(url)) {
+				var focused_element = document.activeElement;
+				editor.summernote('createLink', {
+					range: word,
+					text: url,
+					url,
+					isNewWindow: false
+				});
+				// Unselect the word
+				window.getSelection().removeAllRanges();
+				if (focused_element && typeof focused_element.focus === 'function') {
+				    focused_element.focus();
+				}
+			}
+
 			data = form.serialize();
 	    	data += '&action=send_reply';
 
@@ -2348,11 +2682,14 @@ function initReplyForm(load_attachments, init_customer_selector, is_new_conv)
 	    	var is_chat = isChatMode();
 	    	var disable_editor = isChatMode() && !is_note;
 	    	if (disable_editor) {
-	    		$('#body').summernote('disable');
+	    		editor.summernote('disable');
 	    	}
 
 			fsAjax(data, laroute.route('conversations.ajax'), function(response) {
 					if (typeof(response.status) != "undefined" && response.status == 'success') {
+						// Nothing left to autosave.
+						// https://github.com/freescout-help-desk/freescout/issues/5824
+						fs_reply_changed = false;
 						// Forget note
 						if (is_note) {
 							fs_autosave_note = false;
@@ -2363,11 +2700,15 @@ function initReplyForm(load_attachments, init_customer_selector, is_new_conv)
 						} else {
 							window.location.href = '';
 						}
+						loaderHide();
+						// Keep fs_processing_send_reply = true while the page is changing
+						// so that no draft is autosaved after the reply has been sent.
+						return;
 					} else {
 						showAjaxError(response);
 						button.button('reset');
 						if (disable_editor) {
-							$('#body').summernote('enable');
+							editor.summernote('enable');
 						}
 					}
 					loaderHide();
@@ -2814,6 +3155,7 @@ function searchInit()
 		starConversationInit();
 
 		customersPagination();
+		customersViewSwitchInit();
 
 		$(".sidebar-menu .menu-link a").filter('[data-filter]').click(function(e){
 			var trigger = $(this);
@@ -2992,6 +3334,44 @@ function conversationPagination()
 	$(".table-conversations .pager-nav").click(function(e){
 		loadConversations($(this).attr('data-page'), $(this).parents('.table-conversations:first'));
 		e.preventDefault();
+	});
+}
+
+// Customers list view: cards (default) or table.
+// The choice is stored in the "customers_view" cookie and used by the server
+// when rendering the list (Helper::getCustomersView()).
+function setCustomersView(view)
+{
+	view = (view == 'table') ? 'table' : 'cards';
+
+	// SameSite=Lax and no Secure flag, so the cookie works on HTTP installations too.
+	setCookie('customers_view', view, {samesite: 'Lax'});
+	updateCustomersViewSwitch(view);
+	loadCustomers();
+}
+
+function updateCustomersViewSwitch(view)
+{
+	$('.customers-view-switch').each(function() {
+		var button = $(this);
+		var is_table = (view == 'table');
+		var title = is_table ? button.attr('data-title-cards') : button.attr('data-title-table');
+
+		// Icon shows the view the user will switch to.
+		button.toggleClass('glyphicon-th-large', is_table)
+			.toggleClass('glyphicon-th-list', !is_table)
+			.attr('title', title)
+			.attr('data-original-title', title);
+	});
+}
+
+function customersViewSwitchInit()
+{
+	$('.customers-view-switch').click(function(e) {
+		setCustomersView(getCookie('customers_view') == 'table' ? 'cards' : 'table');
+		// The switch is inside the tab link.
+		e.preventDefault();
+		e.stopPropagation();
 	});
 }
 
@@ -3457,6 +3837,19 @@ function showModalDialog(body, options)
 	}
 	options = Object.assign(standard_options, options);
 
+	// Focus the primary button, so Enter confirms and Tab moves to Cancel.
+	// Skipped when the dialog has a field to fill in.
+	var on_show = options.on_show;
+	options.on_show = function(modal, a) {
+		if (typeof(on_show) == "function") {
+			on_show(modal, a);
+		}
+		var modal_body = modal.children().find('.modal-body:first');
+		if (!modal_body.find('input:visible,textarea:visible,select:visible').length) {
+			modal_body.find('.btn-primary:enabled:visible:first').focus();
+		}
+	};
+
 	triggerModal(null, options);
 }
 
@@ -3605,6 +3998,7 @@ function userProfileInit()
 					}
 					data += 'action=delete_user';
 					data += '&user_id='+getGlobalAttr('user_id');
+					data += '&password='+encodeURIComponent($('.delete-user-pass:visible:first').val() || '');
 
 					modal.modal('hide');
 
@@ -3654,12 +4048,39 @@ function polycastInit()
 		return;
 	}
 
+	// Real-time updates can be disabled via APP_POLYCAST_ENABLED=false.
+	// Use a stub not to break the code which uses the global poly object.
+	if (getGlobalAttr('polycast_enabled') === '0') {
+		var poly_stub_channel = {
+			on: function() { return poly_stub_channel; }
+		};
+		poly = {
+			connected: false,
+			on: function() { return poly; },
+			subscribe: function() { return poly_stub_channel; },
+			disconnect: function() { return poly; },
+			reconnect: function() { return poly; },
+			fetch: function() {}
+		};
+		return;
+	}
+
+	var poly_polling = parseInt(getGlobalAttr('polycast_polling'));
+	if (!poly_polling || poly_polling < 1) {
+		poly_polling = 5;
+	}
+
 	if (getGlobalAttr('conversation_id')) {
 		poly_data_closures.push(function(data) {
 			if (getReplyFormMode() == 'reply') {
 				data.replying = 1;
 			} else {
 				data.replying = 0;
+			}
+			if (isChatMode()) {
+				data.chat_mode = 1;
+			} else {
+				data.chat_mode = 0;
 			}
 			if (!fs_prev_focus && document.hasFocus()) {
 				data.conversation_view_focus = 1;
@@ -3676,6 +4097,8 @@ function polycastInit()
 	// create the connection
     poly = new Polycast(Vars.public_url+'/polycast', {
         token: getCsrfToken(),
+        polling: poly_polling,
+        pause_hidden: getGlobalAttr('polycast_pause_hidden') === '1',
         data: poly_data_closures
     });
 
@@ -3917,7 +4340,7 @@ function polycastInit()
 		    }
 
 		    if (typeof(data.folders_html) != "undefined" && data.folders_html) {
-		    	var folder_id = el_folders.children('li.active:first').attr('data-folder_id');
+		    	var folder_id = getFolderId();
 		    	el_folders.html(data.folders_html);
 		    	var active_folder = el_folders.children('li[data-folder_id="'+folder_id+'"]');
 		    	active_folder.addClass('active');
@@ -3971,11 +4394,16 @@ function polycastInit()
 		    	var active_chat = chats.children('li[data-chat_id="'+chat_id+'"]');
 		    	active_chat.addClass('active');
 
-		    	initChats();
+		    	initChatsLoadMore();
 		    }
 	    });
 
-	    initChats();
+	    initChatsLoadMore();
+	}
+
+	// Refresh conv list.
+    if (isConvListVisible()) {
+    	initConvListPolling();
 	}
 
     // at any point you can disconnect
@@ -3983,6 +4411,52 @@ function polycastInit()
 
     // and when you disconnect, you can again at any point reconnect
     //poly.reconnect();
+}
+
+// poly is globally available
+function initConvListPolling()
+{
+	if (conv_list_polling_set) {
+		return;
+	}
+
+	var conv_list = $('#conv-list-col-items');
+
+	var folder_id = getFolderId();
+
+	if (folder_id) {
+		conv_list_polling_set = true;
+
+	    var channel = poly.subscribe('conv_list.'+folder_id);
+
+	    channel.on('App\\Events\\RealtimeConvList', function(data, event) {
+	        if (!data) {
+				return;
+		    }
+
+	        if (typeof(data.folder_id) == "undefined" || data.folder_id != folder_id) {
+	        	return;
+		    }
+
+		    // Show conversations
+		    if (typeof(data.list_html) != "undefined" && data.list_html) {
+		    	
+		    	var active_id = conv_list.children('li.active:first').attr('data-chat_id');
+
+		    	conv_list.html(data.list_html);
+
+		    	var active_item = conv_list.children('li[data-chat_id="'+active_id+'"]');
+		    	active_item.addClass('active');
+
+		    	initConvListLoadMore();
+		    }
+	    });
+	}
+}
+
+function getFolderId()
+{
+	return $('#folders').children('li.active:first').attr('data-folder_id');
 }
 
 function playAudioNotification(data)
@@ -4051,7 +4525,7 @@ function playAudio()
     });
 }
 
-function initChats()
+function initChatsLoadMore()
 {
 	$('.chats-load-more').click(function(e) {
 		var button = $(this);
@@ -4069,7 +4543,7 @@ function initChats()
 				if (isAjaxSuccess(response)) {
 					button.parent().before(response.html);
 					button.parent().remove();
-					initChats();
+					initChatsLoadMore();
 				} else {
 					showAjaxResult(response);
 				}
@@ -4082,9 +4556,91 @@ function initChats()
 	});
 }
 
+// Conversations list column (between folders and the conversation) on the conversation page.
+function initConvCol()
+{
+	var wrapper = $('#conv-list-2col');
+
+	if (!wrapper.length) {
+		return;
+	}
+
+	// Open conv list
+	$('#conv-list-open').click(function(e) {
+		setCookie('conv_col', '1', {samesite: 'Lax'});
+		wrapper.removeClass('hidden');
+		$('#conv-list-open').addClass('hidden');
+		if (!$(this).hasClass('loaded')) {
+			$(this).addClass('loaded');
+			convListLoad();
+		}
+		initConvListPolling();
+	});
+
+	// Hide conv list
+	$('#conv-list-col-toggle').click(function(e) {
+		deleteCookie('conv_col');
+		wrapper.addClass('hidden');
+		$('#conv-list-open').removeClass('hidden');
+	});
+
+	// Load conversations
+	if (!wrapper.hasClass('hidden')) {
+		$('#conv-list-open').addClass('loaded');
+		convListLoad();
+	}
+}
+
+function convListLoad()
+{
+	var col = $('#conv-list-col');
+	var conv_list = $('#conv-list-col-items');
+	var button = $('.chats-load-more:first');
+
+	if (button.length) {
+		button.button('loading');
+	}
+	
+	fsAjax(
+		{
+			action: 'conv_list',
+			mailbox_id: col.attr('data-mailbox_id'),
+			folder_id: col.attr('data-folder_id'),
+			conversation_id: col.attr('data-conversation_id'),
+			offset: $('#conv-list-col-items .chat-item').length
+		},
+		laroute.route('conversations.ajax'),
+		function(response) {
+			if (isAjaxSuccess(response)) {
+				conv_list.append(response.html);
+				conv_list.find('[data-toggle="tooltip"]').tooltip();
+				button.parent().remove();
+				conv_list.parent().addClass('loaded');
+
+				initConvListLoadMore();
+			} else {
+				showAjaxResult(response);
+			}
+		}, true
+	);
+}
+
+function initConvListLoadMore()
+{
+	$('#conv-list-col-items .chats-load-more:first').off('click').on('click', function(e) {
+		convListLoad();
+		e.preventDefault();
+	});
+}
+
 function convIsChat()
 {
 	return $('#conv-layout').hasClass('conv-type-chat');
+}
+
+function isConvListVisible()
+{
+	return getCookie('conv_col');
 }
 
 function convGetUserId()
@@ -4710,11 +5266,13 @@ function discardDraft(thread_id)
 							} else {
 								// Hide editor
 								hideReplyEditor();
-								$("#to").val(
+								// https://github.com/freescout-help-desk/freescout/pull/5674
+								restoreReplyRecipients();
+								/*$("#to").val(
 									$("#to option:first").val()
-								);
-								$(".conv-reply-block :input[name='cc']:first").val('');
-								$(".conv-reply-block :input[name='bcc']:first").val('');
+								);*/
+								//$(".conv-reply-block :input[name='cc[]']:first").val('');
+								//$(".conv-reply-block :input[name='bcc[]']:first").val('');
 								setReplyBody('');
 								$('#conv-subject').removeClass('action-visible');
 							}
@@ -4848,6 +5406,43 @@ function threadHideOriginal(trigger)
 	trigger.addClass('hidden');
 }
 
+function rememberReplyRecipients()
+{
+	if (fs_reply_recipients !== null || !getGlobalAttr('conversation_id')) {
+		return;
+	}
+	fs_reply_recipients = {
+		to: $('#to').val(),
+		cc: $('#cc').val() || [],
+		bcc: $('#bcc').val() || []
+	};
+}
+
+function restoreReplyRecipients()
+{
+	if (fs_reply_recipients === null) {
+		$("#to").val($("#to option:first").val());
+		return;
+	}
+	if (fs_reply_recipients.to) {
+		$('#to').val(fs_reply_recipients.to);
+	}
+	var fields = ['cc', 'bcc'];
+	for (var f in fields) {
+		var select = $('#'+fields[f]);
+		if (!select.length) {
+			continue;
+		}
+		cleanSelect2(select);
+		var emails = fs_reply_recipients[fields[f]];
+		for (var i in emails) {
+			addSelect2Option(select, {
+				id: emails[i], text: emails[i]
+			});
+		}
+	}
+}
+
 function hideReplyEditor()
 {
 	$(".conv-action-block").addClass('hidden');
@@ -4957,17 +5552,50 @@ function conversationsTableInit()
 	// if ("ontouchstart" in window)
 	// {
 	$(document).ready(function() {
-		$('.conv-row').on('contextmenu', function(event) {
-			event.preventDefault();
-			event.stopPropagation();
-		});
+		// Toggle the row only once per press: on touch devices
+		// both contextmenu and taphold may fire for the same press.
+		var toggleRow = function(row) {
+			if ($(row).data('conv_toggled')) {
+				return;
+			}
+			$(row).data('conv_toggled', true);
 
-		$('.conv-row').on('taphold', {duration: 700}, function(event) {
-			var row = $(event.target).parents('.conv-row');
 			var checkbox = $(row).find('input.conv-checkbox');
 			$(checkbox).prop('checked', !checkbox.prop('checked'));
 			$(checkbox).trigger('change');
 			$(row).toggleClass('selected');
+		};
+
+		$('.conv-row').on('touchstart mousedown', function(event) {
+			$(this).data('conv_touch', event.type == 'touchstart');
+			$(this).data('conv_toggled', false);
+		});
+
+		$('.conv-row').on('contextmenu', function(event) {
+			// Detect a touch long press. Chrome reports it via sourceCapabilities,
+			// other browsers via the preceding touchstart.
+			var is_touch = $(this).data('conv_touch')
+				|| (event.originalEvent
+					&& event.originalEvent.sourceCapabilities
+					&& event.originalEvent.sourceCapabilities.firesTouchEvents);
+
+			// Mouse right click (or the keyboard context menu key):
+			// keep the native browser menu ("Open link in new tab", etc).
+			if (!is_touch) {
+				return;
+			}
+
+			event.preventDefault();
+			event.stopPropagation();
+
+			// The browser fires contextmenu after its native long press
+			// (with haptic feedback on Android), on press or on release,
+			// which may happen before taphold.
+			toggleRow(this);
+		});
+
+		$('.conv-row').on('taphold', {duration: 700}, function(event) {
+			toggleRow(this);
 		});
 	});
 	//}
@@ -5024,6 +5652,8 @@ function converstationBulkActionsInit()
 			else {
 				$(bulk_buttons).fadeOut();
 			}
+			// Merging needs at least two conversations.
+			$('.conv-merge', bulk_buttons).toggleClass('hidden', checkboxes.filter(':checked').length < 2);
 		});
 
 		if (!bulk_buttons.attr('data-initialized')) {
@@ -5108,6 +5738,53 @@ function converstationBulkActionsInit()
 									if (isAjaxSuccess(response)) {
 										location.reload();
 									} else {
+										showAjaxError(response);
+									}
+								}, true
+							);
+							e.preventDefault();
+						});
+					}
+				});
+				e.preventDefault();
+			});
+
+			// Merge conversations: all the selected ones into the oldest of them.
+			$(".conv-merge", bulk_buttons).click(function(e) {
+				var conv_ids = getSelectedConversations().map(function(id) {
+					return parseInt(id);
+				}).sort(function(a, b) {
+					return a - b;
+				});
+				if (conv_ids.length < 2) {
+					e.preventDefault();
+					return;
+				}
+				var target_id = conv_ids.shift();
+				var target_row = $('.conv-row[data-conversation_id="'+target_id+'"]:first');
+
+				showModalDialog('#conversations-bulk-actions-merge-modal', {
+					on_show: function(modal) {
+						modal.children().find('.merge-conversation-target:first').html(
+							'<strong>'+htmlEscape(target_row.find('.conv-number:first').text().trim())+'</strong> '
+							+htmlEscape(stripTags(target_row.find('.conv-subject p:first').html(), true).trim())
+						);
+						modal.children().find('.merge-conversation-ok:first').click(function(e) {
+							var button = $(this);
+							button.button('loading');
+
+							fsAjax(
+								{
+									action: 'conversation_merge',
+									conversation_id: target_id,
+									merge_conversation_id: conv_ids
+								},
+								laroute.route('conversations.ajax'),
+								function(response) {
+									if (isAjaxSuccess(response)) {
+										location.reload();
+									} else {
+										button.button('reset');
 										showAjaxError(response);
 									}
 								}, true
@@ -5344,10 +6021,19 @@ function localStorageRemove(key)
 	}
 }
 
-function stripTags(html)
+function stripTags(html, strip_content)
 {
 	var div = document.createElement("div");
 	div.innerHTML = html;
+
+	// Remove all elements together with their content,
+	// leaving only the text that is outside of any tag.
+	if (strip_content) {
+		while (div.firstElementChild) {
+			div.removeChild(div.firstElementChild);
+		}
+	}
+
 	var text = div.textContent || div.innerText || "";
 	return text;
 }
@@ -5898,6 +6584,100 @@ function copyToClipboard(text) {
     $temp.remove();
 }
 
+function initDashboard()
+{
+	// https://github.com/freescout-help-desk/freescout/issues/5828
+	$('.dash-card .dropdown').each(function () {
+		var $toggle = $(this);
+		var $menu = $toggle.children('.dropdown-menu:first');
+
+		if (!$menu.length) {
+			return;
+		}
+
+		// Store original position for subsequent reset
+		var originalPosition = $menu.css('position');
+
+		$toggle.on('shown.bs.dropdown', function () {
+			var toggleRect = $toggle[0].getBoundingClientRect();
+			var menuHeight = $menu.outerHeight();
+			var app = document.getElementById('app');
+			var appRect = app.getBoundingClientRect();
+			var viewport_bottom = Math.min(document.documentElement.clientHeight, appRect.bottom);
+			var viewport_top = Math.max(0, appRect.top);
+
+			// Calculate available space above and below the toggle
+			var spaceAbove = toggleRect.top - viewport_top;
+			var spaceBelow = viewport_bottom - toggleRect.bottom;
+
+			// Decide direction: prefer up if there is enough space, otherwise down
+			if (spaceAbove >= menuHeight) {
+				// Opens upwards (enough space, no scrollbar needed)
+				$menu.css({
+					position: 'fixed',
+					left: toggleRect.left + 'px',
+					top: (toggleRect.top) + 'px',
+					bottom: 'auto',
+					transform: 'translateY(-100%)',
+					margin: '0',
+					'max-height': '',
+					'overflow-y': ''
+				});
+			} else if (spaceBelow >= menuHeight) {
+				// Opens downwards (enough space, no scrollbar needed)
+				$menu.css({
+					position: 'fixed',
+					left: toggleRect.left + 'px',
+					top: (toggleRect.bottom) + 'px',
+					bottom: 'auto',
+					transform: 'none',
+					margin: '0',
+					'max-height': '',
+					'overflow-y': ''
+				});
+			} else {
+				// Not enough space either above or below: 
+				// open in the direction with more space and add a scrollbar
+				var maxH, topPos, transformVal;
+				if (spaceAbove > spaceBelow) {
+					// Open upwards with scrollbar
+					maxH = spaceAbove - 10; // 10px safety margin
+					topPos = toggleRect.top;
+					transformVal = 'translateY(-100%)';
+				} else {
+					// Open downwards with scrollbar
+					maxH = spaceBelow - 10; // 10px safety margin
+					topPos = toggleRect.bottom;
+					transformVal = 'none';
+				}
+				
+				$menu.css({
+					position: 'fixed',
+					left: toggleRect.left + 'px',
+					top: topPos + 'px',
+					bottom: 'auto',
+					transform: transformVal,
+					margin: '0',
+					'max-height': maxH + 'px',
+					'overflow-y': 'auto'
+				});
+			}
+		}).on('hidden.bs.dropdown', function () {
+			// Reset position and scroll properties so Bootstrap dropup works again next time
+			$menu.css({
+				position: originalPosition,
+				left: '',
+				top: '',
+				bottom: '',
+				transform: '',
+				margin: '',
+				'max-height': '',
+				'overflow-y': ''
+			});
+		});
+	});
+}
+
 function adjustCustomerSidebarHeight()
 {
 	var sidebar_h = $('#conv-layout-customer')[0].scrollHeight;
@@ -5984,6 +6764,7 @@ function initMergeCustomers()
 						exclude_id: getGlobalAttr('customer_id'),
 						search_by: 'all',
 						use_id: true,
+						allow_non_emails: true,
 						page: params.page
 					};
 				}

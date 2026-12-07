@@ -342,7 +342,7 @@ class MailboxesController extends Controller
 
         // Settings for admins are being reset here.
         // So we restore them below.
-        $mailbox->users()->sync($users_with_settings);
+        $sync_result = $mailbox->users()->sync($users_with_settings);
 
         $mailbox->syncPersonalFolders($request->users);
 
@@ -388,6 +388,14 @@ class MailboxesController extends Controller
             $mailbox_with_settings->settings->hide = (isset($request->managers[$mailbox_user->id]['hide']) ? (int)$request->managers[$mailbox_user->id]['hide'] : false);
             $mailbox_with_settings->settings->save();
         }
+
+        // Access to conversations may have been revoked or limited:
+        // clear website notifications cache of removed users and of the current ones
+        // (access level, i.e. "only assigned", may have been changed).
+        \App\User::clearWebsiteNotificationsCacheForUsers(array_merge(
+            $sync_result['detached'] ?? [],
+            $mailbox->users()->pluck('users.id')->all()
+        ));
 
         \Session::flash('flash_success_floating', __('Mailbox permissions saved!'));
 
@@ -435,6 +443,8 @@ class MailboxesController extends Controller
         } else {
             $params = $request->all();
         }
+
+        \Eventy::action('mailbox.outgoing_settings_before_save', $mailbox, $request);
 
         // Leave only allowed fields.
         $params = \Helper::filterArrayByKeys($params, [
@@ -507,8 +517,8 @@ class MailboxesController extends Controller
         $validator = Validator::make($request->all(), [
             'in_server'   => 'required|string|max:255|safehost',
             'in_port'     => 'required|integer',
-            'in_username' => 'required|string|max:100',
-            'in_password' => 'required|string|max:255',
+            'in_username' => 'required|string|max:255',
+            'in_password' => 'nullable|string|max:255',
         ]);
 
         if ($validator->fails()) {
@@ -611,14 +621,14 @@ class MailboxesController extends Controller
             if (Route::currentRouteName() != 'mailboxes.connection' && !$mailbox->isOutActive()) {
                 $flashes[] = [
                     'type'      => 'warning',
-                    'text'      => __('Sending emails need to be configured for the mailbox in order to send emails to customers and support agents').' ('.__('Connection Settings').' » <a href="'.route('mailboxes.connection', ['id' => $mailbox->id]).'">'.__('Sending Emails').'</a>)',
+                    'text'      => '<i class="glyphicon glyphicon-flash"></i> '.__('Sending emails need to be configured for the mailbox in order to send emails to customers and support agents').' ('.__('Connection Settings').' » <a href="'.route('mailboxes.connection', ['id' => $mailbox->id]).'">'.__('Sending Emails').'</a>)',
                     'unescaped' => true,
                 ];
             }
             if (Route::currentRouteName() != 'mailboxes.connection.incoming' && !$mailbox->isInActive()) {
                 $flashes[] = [
                     'type'      => 'warning',
-                    'text'      => __('<i class="glyphicon glyphicon-flash"></i> Receiving emails need to be configured for the mailbox in order to fetch emails from your support email address').' ('.__('Connection Settings').' » <a href="'.route('mailboxes.connection.incoming', ['id' => $mailbox->id]).'">'.__('Fetching Emails').'</a>)',
+                    'text'      => '<i class="glyphicon glyphicon-flash"></i> '.__('Receiving emails need to be configured for the mailbox in order to fetch emails from your support email address').' ('.__('Connection Settings').' » <a href="'.route('mailboxes.connection.incoming', ['id' => $mailbox->id]).'">'.__('Fetching Emails').'</a>)',
                     'unescaped' => true,
                 ];
             }
@@ -739,8 +749,12 @@ class MailboxesController extends Controller
                     $response['msg'] = __('Please specify recipient of the test email');
                 }
 
+                $response = \Eventy::filter('mailbox.send_test', $response, $mailbox, $request->to);
+
+                $tested = (isset($response['tested']) && $response['tested'] === true);
+
                 // Check if outgoing port is open.
-                if (!$response['msg'] && $mailbox->out_method == Mailbox::OUT_METHOD_SMTP) {
+                if (!$response['msg'] && !$tested && $mailbox->out_method == Mailbox::OUT_METHOD_SMTP) {
                     $test_result = false;
                     try {
                         $test_result = \Helper::checkPort($mailbox->out_server, $mailbox->out_port);
@@ -751,11 +765,11 @@ class MailboxesController extends Controller
                     }
 
                     if (empty($response['msg']) && !$test_result) {
-                        $response['msg'] = __(':host is not available on :port port. Make sure that :host address is correct and that outgoing port :port on YOUR server is open.', ['host' => '<strong>'.$mailbox->out_server.'</strong>', 'port' => '<strong>'.$mailbox->out_port.'</strong>']);
+                        $response['msg'] = __(':host is not available on :port port. Make sure that :host address is correct and that outgoing port :port on YOUR server is open.', ['host' => $mailbox->out_server, 'port' => $mailbox->out_port]);
                     }
                 }
 
-                if (!$response['msg']) {
+                if (!$response['msg'] && !$tested) {
                     $test_result = [
                         'status' => 'error',
                     ];
@@ -774,7 +788,7 @@ class MailboxesController extends Controller
                     $response['log'] = $test_result['log'] ?? '';
                 }
 
-                if (!$response['msg']) {
+                if (!$response['msg'] && !$tested) {
                     $response['status'] = 'success';
                 }
 
@@ -809,7 +823,7 @@ class MailboxesController extends Controller
                         }
                     }
                     if (empty($response['msg']) && !$test_result) {
-                        $response['msg'] = __(':host is not available on :port port. Make sure that :host address is correct and that outgoing port :port on YOUR server is open.', ['host' => '<strong>'.$mailbox->in_server.'</strong>', 'port' => '<strong>'.$mailbox->in_port.'</strong>']);
+                        $response['msg'] = __(':host is not available on :port port. Make sure that :host address is correct and that outgoing port :port on YOUR server is open.', ['host' => $mailbox->in_server, 'port' => $mailbox->in_port]);
                     }
                 }
 
@@ -962,13 +976,22 @@ class MailboxesController extends Controller
     public function interateFolders($response, $imap_folders, $subfolder = false)
     {
         foreach ($imap_folders as $imap_folder) {
-            if (!empty($imap_folder->name) && !$subfolder) {
+            // Container folders like "[Gmail]" can not be selected, so they can not
+            // be used as IMAP folders to fetch emails from, but their children can.
+            // https://github.com/freescout-help-desk/freescout/issues/5786
+            $selectable = empty($imap_folder->no_select);
+
+            if ($selectable && !empty($imap_folder->name) && !$subfolder) {
                 $response['folders'][] = $imap_folder->name;
             }
 
             // Check for children and recurse.
             if (!empty($imap_folder->children)) {
                 $response = $this->interateFolders($response, $imap_folder->children, true);
+            }
+
+            if (!$selectable) {
+                continue;
             }
 
             // Old library.

@@ -167,16 +167,10 @@ class ModulesController extends Controller
                 $response = $client->request('GET', $latest_version_number_url, \Helper::setGuzzleDefaultOptions());
 
                 // Get the latest version number from the response body
-                $latest_version = trim((string) $response->getBody());
+                $latest_version = \App\Module::parseLatestVersion((string) $response->getBody());
 
                 if (empty($latest_version)) {
                     continue;
-                }
-
-                // If it is the module.json file - try to parse the body.
-                preg_match('#"version":[^"]*"([\d\.]+)"#', $latest_version, $m);
-                if (!empty($m[1])) {
-                    $latest_version = $m[1];
                 }
 
                 // Get the current version of the module
@@ -202,6 +196,10 @@ class ModulesController extends Controller
 
         // Sort all modules.
         asort($all_modules);
+
+        usort($third_party_modules, function ($a, $b) {
+            return strcasecmp($a['name'], $b['name']);
+        });
 
         return view('modules/modules', [
             'installed_modules' => $installed_modules,

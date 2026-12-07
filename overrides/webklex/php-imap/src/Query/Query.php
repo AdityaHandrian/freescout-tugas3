@@ -58,6 +58,9 @@ class Query {
     /** @var int $page */
     protected $page = 1;
 
+    /** @var string|null $folder_path Folder which was selected when the query was created */
+    protected $folder_path = null;
+
     /** @var int $fetch_options */
     protected $fetch_options = null;
 
@@ -89,6 +92,11 @@ class Query {
      */
     public function __construct(Client $client, array $extensions = []) {
         $this->setClient($client);
+
+        // Remember the folder the query is created for: the search is executed later
+        // and the session may be not in the "selected" state by then.
+        // https://github.com/freescout-help-desk/freescout/issues/5786
+        $this->folder_path = $client->getFolderPath();
 
         $this->sequence = ClientManager::get('options.sequence', IMAP::ST_MSGN);
         if (ClientManager::get('options.fetch') === IMAP::FT_PEEK) $this->leaveUnread();
@@ -160,7 +168,10 @@ class Query {
                 if ($statement[1] === null) {
                     $query .= $statement[0];
                 } else {
-                    if (is_numeric($statement[1])) {
+                    if (is_numeric($statement[1])
+                        // UID sequence set (whereUidIn) must not be quoted.
+                        || ($statement[0] == 'UID' && preg_match('#^[0-9:,*]+$#', $statement[1]))
+                    ) {
                         $query .= $statement[0] . ' ' . $statement[1];
                     } else if ($statement[0] == 'SINCE' 
                         //&& preg_match("#^[0-9]\-[a-zA-Z]\-[0-9]$#", $statement[1])
@@ -192,13 +203,70 @@ class Query {
         $this->generate_query();
 
         try {
-            $available_messages = $this->client->getConnection()->search([$this->getRawQuery()], $this->sequence);
+            // The connection may have been re-established since the query was created
+            // (the active folder is reset on reconnect), so SEARCH would be sent
+            // in the "authenticated" state: "BAD UID SEARCH not allowed now".
+            // https://github.com/freescout-help-desk/freescout/issues/5786
+            if ($this->folder_path !== null
+                && $this->client->getFolderPath() !== $this->folder_path
+            ) {
+                $this->client->openFolder($this->folder_path);
+            }
+
+            $connection = $this->client->getConnection();
+
+            $available_messages = $connection->search([$this->getRawQuery()], $this->sequence);
+
+            // The server may have silently dropped the "selected" state while the client
+            // still thinks that the folder is selected. Select the folder again and retry once.
+            if (!count($available_messages)
+                && $this->folder_path !== null
+                && method_exists($connection, 'getLastError')
+                && $this->isInvalidStateError($connection->getLastError())
+            ) {
+                $this->client->openFolder($this->folder_path, true);
+
+                $available_messages = $connection->search([$this->getRawQuery()], $this->sequence);
+            }
+
+            // A NO/BAD/BYE response is turned into an empty result by the protocol,
+            // so without this a rejected or unsupported search command looks exactly
+            // like "nothing found".
+            if (!count($available_messages)
+                && method_exists($connection, 'getLastError')
+                && $connection->getLastError()
+            ) {
+                // Not using the words "failed", "error" etc. followed by a colon
+                // here: the log viewer treats them as log levels and shows the
+                // same record twice.
+                \Log::error('IMAP search rejected by the server. This is not necessarily a problem'
+                    .' - where possible FreeScout falls back to finding the message by other means,'
+                    .' by scanning message headers for example. Search query: '.$this->getRawQuery()
+                    .'; server response: '.$connection->getLastError());
+            }
+
             return new Collection($available_messages);
         } catch (RuntimeException $e) {
             throw new GetMessagesFailedException("failed to fetch messages", 0, $e);
         } catch (ConnectionFailedException $e) {
             throw new GetMessagesFailedException("failed to fetch messages", 0, $e);
         }
+    }
+
+    /**
+     * Check if the IMAP server response means that the command has been sent
+     * when no mailbox was selected ("BAD UID SEARCH not allowed now", etc).
+     *
+     * @param string|null $error
+     *
+     * @return bool
+     */
+    protected function isInvalidStateError($error): bool {
+        if (!$error || !is_string($error)) {
+            return false;
+        }
+
+        return (bool)preg_match('/not allowed now|invalid state|no mailbox selected|mailbox not selected|not in selected state|bad state/i', $error);
     }
 
     /**
@@ -346,6 +414,10 @@ class Query {
 
         $msglist = 0;
         $last_exception = null;
+        // Remember the folder: the connection may be re-established while
+        // iterating, which resets the client's active folder.
+        // https://github.com/freescout-help-desk/freescout/issues/5770
+        $folder_path = $this->getClient()->getFolderPath();
         foreach ($raw_messages["headers"] as $uid => $header) {
             $content = $raw_messages["contents"][$uid] ?? "";
             $flag = $raw_messages["flags"][$uid] ?? [];
@@ -357,6 +429,9 @@ class Query {
             // https://github.com/freescout-help-desk/freescout/issues/4159
             // https://github.com/Webklex/php-imap/issues/507
             try {
+                if ($folder_path !== null && $this->getClient()->getFolderPath() === null) {
+                    $this->getClient()->openFolder($folder_path);
+                }
                 // First create Message instance without parsing the body (to avoid "Allowed memory size" fatal error)
                 // and mark the message as "unread" if leaveUnread() is set.
                 $message = $this->make($uid, $msglist, $header, $content, $flag);
@@ -424,7 +499,11 @@ class Query {
             }
         }
 
-        if ($last_exception) {
+        // One malformed message must not prevent the other messages in this
+        // batch from reaching FreeScout. If none could be parsed, preserve the
+        // fetch error as well as the unread flags so the failure stays visible.
+        // https://github.com/freescout-help-desk/freescout/pull/5668
+        if ($last_exception && $messages->isEmpty()) {
             throw $last_exception;
         }
 

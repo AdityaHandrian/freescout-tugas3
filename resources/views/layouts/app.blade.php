@@ -3,19 +3,24 @@
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    {{-- maximum-scale=1 prevents iOS from zooming in on focusing a field (#4698). Android does not zoom in on focus, but disables pinch zoom with maximum-scale. --}}
+    <meta name="viewport" content="width=device-width, initial-scale=1{{ \Helper::isAndroid() ? '' : ', maximum-scale=1' }}">
     <meta name="robots" content="noindex,nofollow">
     
     <!-- CSRF Token -->
     <meta name="csrf-token" content="{{ csrf_token() }}">
     {!! \Helper::cspMetaTag() !!}
-    @php $app_name = \Eventy::filter('layout.title.name', config('app.name', 'FreeScout')); @endphp
+    @php
+        $app_name = \Eventy::filter('layout.title.name', config('app.name', 'FreeScout'));
+        $favicon = \Eventy::filter('layout.favicon', URL::asset('favicon.ico'));
+    @endphp
     <title>@if ($__env->yieldContent('title_full'))@yield('title_full') @elseif ($__env->yieldContent('title'))@yield('title') - {{ $app_name }} @else{{ $app_name }}@endif</title>
-
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('apple-touch-icon.png') }}">
-    <link rel="shortcut icon" type="image/x-icon" href="@filter('layout.favicon', URL::asset('favicon.ico'))">
-    <link rel="manifest" href="{{ asset('site.webmanifest') }}" crossorigin="use-credentials">
-    <link rel="mask-icon" href="{{ asset('safari-pinned-tab.svg') }}" color="#5bbad5">
+    <link rel="shortcut icon" type="image/x-icon" href="{{ $favicon }}">
+    @if ($favicon == URL::asset('favicon.ico'))
+        <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('apple-touch-icon.png') }}">
+        <link rel="manifest" href="{{ asset('site.webmanifest') }}" crossorigin="use-credentials">
+        <link rel="mask-icon" href="{{ asset('safari-pinned-tab.svg') }}" color="#5bbad5">
+    @endif
     <meta name="msapplication-TileColor" content="#da532c">
     <meta name="theme-color" content="@filter('layout.theme_color', '#ffffff')">
     @action('layout.head')
@@ -40,7 +45,7 @@
 
     @yield('stylesheets')
 </head>
-<body class="locale-{{ app()->getLocale() }} @if (Helper::isLocaleRtl()) rtl @endif @if (!Auth::user()) user-is-guest @endif @if (Auth::user() && Auth::user()->isAdmin()) user-is-admin @endif @yield('body_class') @action('body.class')" @yield('body_attrs') @if (Auth::user()) data-auth_user_id="{{ Auth::user()->id }}" @endif>
+<body class="locale-{{ app()->getLocale() }} @if (Helper::isLocaleRtl()) rtl @endif @if (!Auth::user()) user-is-guest @endif @if (Auth::user() && Auth::user()->isAdmin()) user-is-admin @endif @yield('body_class') @action('body.class')" @yield('body_attrs') @if (Auth::user()) data-auth_user_id="{{ Auth::user()->id }}" data-max_upload_size="{{ \Helper::getMaxUploadSize() }}" @endif @if (!config('app.polycast_enabled')) data-polycast_enabled="0" @endif @if ((int)config('app.polycast_polling') >= 1 && (int)config('app.polycast_polling') != 5) data-polycast_polling="{{ (int)config('app.polycast_polling') }}" @endif @if (config('app.polycast_pause_hidden')) data-polycast_pause_hidden="1" @endif>
 <div id="app">
 
         @if (Auth::user() && empty(app('request')->x_embed) && empty($__env->yieldContent('guest_mode')))
@@ -72,6 +77,8 @@
                             @php
                                 $mailboxes = Auth::user()->mailboxesCanView(true);
                                 $mailboxes = \Eventy::filter('menu.mailboxes', $mailboxes);
+
+                                $more_html = \Eventy::filter('menu.more', '');
                             @endphp
                             @if (count($mailboxes) == 1)
                                 <li class="{{ \App\Misc\Helper::menuSelectedHtml('mailbox') }}"><a href="{{ \Eventy::filter('mailbox.url', route('mailboxes.view', ['id'=>$mailboxes[0]->id]), $mailboxes[0]) }}">@action('menu.mailbox_single.before_name', $mailboxes[0]){{ __('Mailbox') }}@action('menu.mailbox_single.after_name', $mailboxes[0])</a></li>
@@ -119,6 +126,18 @@
                                 </li>
                             @endif
                             @action('menu.append')
+                            @if ($more_html)
+                                <li class="dropdown {{ \App\Misc\Helper::menuSelectedHtml('more') }}">
+                                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-expanded="false" aria-haspopup="true" v-pre>
+                                        {{ __('More') }} <span class="caret"></span>
+                                    </a>
+
+                                    <ul class="dropdown-menu">
+                                        {!! __safe_raw_html($more_html) !!}
+                                    </ul>
+                                </li>
+                            @endif
+                            @action('menu.after_more')
                         </ul>
 
                         <!-- Right Side Of Navbar -->
@@ -210,7 +229,7 @@
 
                                     <ul class="dropdown-menu dropdown-with-icons">
                                         <li>
-                                            <form class="form-inline form-nav-search" role="form" action="{{ route('conversations.search') }}" target="_blank">
+                                            <form class="form-inline form-nav-search" role="form" @if (\Helper::openLinksInNewTab()) target="_blank" @endif action="{{ route('conversations.search') }}">
                                                 <div class="input-group">
                                                     <input type="text" class="form-control" name="q">
                                                     <span class="input-group-btn">
@@ -240,6 +259,11 @@
                 <div class="sidebar-2col">
                     @yield('sidebar')
                 </div>
+                @if ($__env->yieldContent('conv_list_col'))
+                    <div id="conv-list-2col" @if (!Helper::isConvListVisible())class="hidden"@endif>
+                        @yield('conv_list_col')
+                    </div>
+                @endif
                 <div class="content-2col">
                     @yield('content')
                 </div>
