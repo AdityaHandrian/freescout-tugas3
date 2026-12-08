@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="360" viewBox="0 0 620 360" role="img" aria-label="Sistem sesudah: FetchEmails memicu event ke auto triage yang menyimpan prioritas dan tag; scheduler menjalankan pengingat SLA; StatsService menyediakan halaman Insights; tema dan badge dipasang lewat hook.">
+    <style>
+.n{fill:#ffffff;stroke:#0b0d12;stroke-width:1.2}
+.new{fill:#dfe7ff;stroke:#1240e0;stroke-width:1.6}
+.gap{fill:none;stroke:#c8231b;stroke-width:1.3;stroke-dasharray:5 4}
+.gt{fill:#c8231b;font-size:11.5px;font-family:Arial}
+.t{fill:#0b0d12;font-weight:bold;font-size:13px;font-family:Arial}
+.s{fill:#333a4a;font-size:11px;font-family:Arial}
+.a{fill:none;stroke:#0b0d12;stroke-width:1.2}
+.ac{fill:none;stroke:#1240e0;stroke-width:1.5}
+.al{fill:#0b0d12;font-size:11px;font-family:Arial}
+.alc{fill:#1240e0;font-size:11px;font-family:Arial}
+.hd{fill:#0b0d12}.hc{fill:#1240e0}
+</style><defs>
+      <marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0L10,5L0,10z"/></marker>
+      <marker id="ch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hc" d="M0,0L10,5L0,10z"/></marker>
+    </defs>
+    <rect class="n" x="10" y="20" width="110" height="48" rx="4"/><text class="t" x="65" y="41" text-anchor="middle">Email</text><text class="s" x="65" y="57" text-anchor="middle">IMAP pelanggan</text>
+    <rect class="n" x="170" y="14" width="200" height="60" rx="4"/><text class="t" x="270" y="38" text-anchor="middle">FetchEmails</text><text class="s" x="270" y="56" text-anchor="middle">processMessage · CC 84</text>
+    <rect class="new" x="192" y="86" width="100" height="28" rx="3"/><text class="s" x="242" y="104" text-anchor="middle" style="font-size:10px">MessageIdResolver</text>
+    <rect class="new" x="298" y="86" width="90" height="28" rx="3"/><text class="s" x="343" y="104" text-anchor="middle" style="font-size:10px">BounceDetector</text>
+    <path class="ac" d="M242,74V86M343,74V86"/>
+    <path class="n" d="M440,118 a80,12 0 0 1 160,0 v70 a80,12 0 0 1 -160,0z"/><path class="a" d="M440,118 a80,12 0 0 0 160,0"/><text class="t" x="520" y="160" text-anchor="middle">MySQL</text><text class="s" x="520" y="176" text-anchor="middle">+ priority, conversation_tags</text>
+    <rect class="new" x="170" y="132" width="200" height="44" rx="4"/><text class="t" x="270" y="150" text-anchor="middle">ApplyAutoTriage</text><text class="s" x="270" y="166" text-anchor="middle">TriageService · aturan config/fp.php</text>
+    <rect class="new" x="10" y="150" width="110" height="44" rx="4"/><text class="t" x="65" y="170" text-anchor="middle">Scheduler</text><text class="s" x="65" y="185" text-anchor="middle">tiap 15 menit</text>
+    <rect class="new" x="170" y="200" width="200" height="44" rx="4"/><text class="t" x="270" y="218" text-anchor="middle">fp:sla-remind</text><text class="s" x="270" y="234" text-anchor="middle">SlaService · 4 / 8 / 24 / 48 jam</text>
+    <rect class="new" x="440" y="240" width="160" height="44" rx="4"/><text class="t" x="520" y="258" text-anchor="middle">StatsService</text><text class="s" x="520" y="274" text-anchor="middle">KPI, tren, SLA, agen</text>
+    <rect class="new" x="170" y="296" width="200" height="52" rx="4"/><text class="t" x="270" y="316" text-anchor="middle">Web UI + FpServiceProvider</text><text class="s" x="270" y="333" text-anchor="middle">hook: tema, badge, panel, menu</text>
+    <rect class="n" x="10" y="300" width="110" height="44" rx="4"/><text class="t" x="65" y="327" text-anchor="middle">Agen</text>
+    <path class="a" d="M120,44H168" marker-end="url(#bh)"/><text class="al" x="144" y="36" text-anchor="middle">masuk</text>
+    <path class="a" d="M370,30H520V104" marker-end="url(#bh)"/><text class="al" x="445" y="24" text-anchor="middle">simpan tiket</text>
+    <path class="ac" d="M184,74V130" marker-end="url(#ch)"/><text class="alc" x="178" y="104" text-anchor="end">event</text>
+    <path class="ac" d="M370,154H438" marker-end="url(#ch)"/><text class="alc" x="402" y="146" text-anchor="middle">prioritas</text><text class="alc" x="402" y="170" text-anchor="middle">+ tag</text>
+    <path class="ac" d="M120,172H145V222H168" marker-end="url(#ch)"/>
+    <path class="ac" d="M370,222H470V202" marker-end="url(#ch)"/><text class="alc" x="410" y="238" text-anchor="middle">tiket menunggu</text>
+    <path class="ac" d="M170,236H65V298" marker-end="url(#ch)"/><text class="alc" x="70" y="262">email pengingat</text>
+    <path class="ac" d="M560,200V238" marker-end="url(#ch)"/><text class="alc" x="566" y="224">agregasi</text>
+    <path class="ac" d="M440,262H405V318H372" marker-end="url(#ch)"/><text class="alc" x="409" y="300">/insights</text>
+    <path class="a" d="M170,322H122" marker-end="url(#bh)"/><text class="al" x="145" y="314" text-anchor="middle">lihat</text>
+  </svg>

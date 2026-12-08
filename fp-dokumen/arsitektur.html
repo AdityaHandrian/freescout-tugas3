@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arsitektur FreeScout: Sebelum dan Sesudah</title>
+<meta name="claude:search" content="Lembar arsitektur satu halaman yang membandingkan sistem helpdesk FreeScout sebelum dan sesudah evolusi. Dua diagram komponen berdampingan menandai bagian baru, diikuti daftar perbaikan error, fungsi baru, dan metrik kompleksitas serta test. Bergaya datasheet teknik dan siap dicetak A4 landscape.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: engineering datasheet, exact and calm; for a 15-minute demo shown on screen and printed.
+   IDEA: a spec sheet with a before/after drawing pair, like a revision sheet of a schematic.
+   PICTURE: two component diagrams on the same grid; new parts in cobalt, missing parts as red dashed slots.
+   COLOUR and TYPE: cobalt #1240e0 title strip, white, black, pale #eef2ff zones; Space Grotesk 600 + Inter.
+   LAYOUT: narrow strip, two equal drawings, three dense panels on one baseline, footer line. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d12,#e8ebf5);--mute:light-dark(#4a5163,#a3abc2);
+  --line:light-dark(#d5daea,#283050);--zone:light-dark(#eef2ff,#121a33);--co:light-dark(#1240e0,#7d9bff);
+  --cofill:light-dark(#dfe7ff,#1a2a66);--red:light-dark(#c8231b,#ff7a72);--node:light-dark(#ffffff,#0f1426)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.sheet{max-width:1240px;margin:0 auto;padding:0 max(2.5vw,12px) 18px}
+.strip{background:#1240e0;color:#fff;padding:12px max(2.5vw,12px);display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;justify-content:space-between}
+.strip h1{font:600 clamp(20px,2.4vw,28px)/1.1 "Space Grotesk",sans-serif;margin:0;text-wrap:balance}
+.strip p{margin:0;font-size:13px;opacity:.9}
+h2{font:600 17px/1.2 "Space Grotesk",sans-serif;margin:0 0 6px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px}
+figure{margin:0;border:1px solid var(--line);background:var(--zone);padding:10px 12px 8px}
+figure.after{border-color:var(--co)}
+figure h2 span{font:500 13px Inter,sans-serif;color:var(--mute);margin-left:6px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink)}
+figcaption{font-size:12.5px;color:var(--mute);margin-top:4px}
+svg .n{fill:var(--node);stroke:currentColor;stroke-width:1.2}
+svg .new{fill:var(--cofill);stroke:var(--co);stroke-width:1.6}
+svg .gap{fill:none;stroke:var(--red);stroke-width:1.3;stroke-dasharray:5 4}
+svg .gt{fill:var(--red);font-size:11.5px}
+svg .t{fill:currentColor;font:600 13px Inter,sans-serif}
+svg .s{fill:currentColor;font:400 11px Inter,sans-serif;opacity:.8}
+svg .a{fill:none;stroke:currentColor;stroke-width:1.2}
+svg .ac{fill:none;stroke:var(--co);stroke-width:1.5}
+svg .al{fill:currentColor;font:400 11px Inter,sans-serif}
+svg .alc{fill:var(--co);font:500 11px Inter,sans-serif}
+svg .hd{fill:currentColor}svg .hc{fill:var(--co)}
+.panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px;align-items:start}
+.panels section{border-top:3px solid var(--ink);padding-top:8px}
+.panels section.cob{border-color:var(--co)}
+ul{margin:0;padding-left:16px}li{margin:0 0 5px}
+b{font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:left}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.hi td{font-weight:600;color:var(--co)}
+.note{font-size:12.5px;color:var(--mute);margin:6px 0 0}
+footer{margin-top:12px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 20px;justify-content:space-between}
+code{font:12px Consolas,monospace;overflow-wrap:anywhere}
+@media(max-width:900px){.pair,.panels{grid-template-columns:minmax(0,1fr)}}
+@page{size:A4 landscape;margin:7mm}
+@media print{:root{color-scheme:light}body{font-size:10.5px}.sheet{max-width:none;padding:0 0 0}
+  .strip{-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:7px 10px}.strip h1{font-size:19px}
+  .pair{grid-template-columns:1fr 1fr;gap:8px;margin-top:7px}figure{padding:5px 7px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .panels{grid-template-columns:repeat(3,1fr);gap:9px;margin-top:7px}h2{font-size:13px}table{font-size:10px}
+  li{margin-bottom:2px}figcaption,.note,footer{font-size:9.5px}footer{margin-top:6px;padding-top:4px}}
+</style>
+</head>
+<body>
+<header class="strip">
+  <h1>FreeScout: arsitektur sebelum dan sesudah evolusi</h1>
+  <p>FP Evolusi Perangkat Lunak · Kelompok 8 · demo minggu ke-15</p>
+</header>
+<main class="sheet">
+<div class="pair">
+<figure>
+  <h2>Sebelum<span>FreeScout 1.8.240 + refactor Tugas 3</span></h2>
+  <svg viewBox="0 0 620 360" role="img" aria-label="Sistem sebelum: email masuk lewat FetchEmails ke MySQL lalu ditampilkan di UI lama. Tidak ada prioritas, SLA, maupun statistik.">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0L10,5L0,10z"/></marker></defs>
+    <rect class="n" x="10" y="20" width="110" height="48" rx="4"/><text class="t" x="65" y="41" text-anchor="middle">Email</text><text class="s" x="65" y="57" text-anchor="middle">IMAP pelanggan</text>
+    <rect class="n" x="170" y="14" width="200" height="60" rx="4"/><text class="t" x="270" y="38" text-anchor="middle">FetchEmails</text><text class="s" x="270" y="56" text-anchor="middle">processMessage · CC 65</text>
+    <path class="n" d="M440,118 a80,12 0 0 1 160,0 v70 a80,12 0 0 1 -160,0z"/><path class="a" d="M440,118 a80,12 0 0 0 160,0"/><text class="t" x="520" y="160" text-anchor="middle">MySQL</text><text class="s" x="520" y="176" text-anchor="middle">conversations, threads</text>
+    <rect class="gap" x="170" y="132" width="200" height="44" rx="4"/><text class="gt" x="270" y="158" text-anchor="middle">tidak ada prioritas / tag otomatis</text>
+    <rect class="gap" x="170" y="200" width="200" height="44" rx="4"/><text class="gt" x="270" y="226" text-anchor="middle">tidak ada SLA / pengingat</text>
+    <rect class="gap" x="440" y="240" width="160" height="44" rx="4"/><text class="gt" x="520" y="266" text-anchor="middle">tidak ada statistik</text>
+    <rect class="n" x="170" y="296" width="200" height="52" rx="4"/><text class="t" x="270" y="318" text-anchor="middle">Web UI</text><text class="s" x="270" y="335" text-anchor="middle">Blade + Bootstrap 3 (tampilan lama)</text>
+    <rect class="n" x="10" y="300" width="110" height="44" rx="4"/><text class="t" x="65" y="327" text-anchor="middle">Agen</text>
+    <path class="a" d="M120,44H168" marker-end="url(#ah)"/><text class="al" x="144" y="36" text-anchor="middle">masuk</text>
+    <path class="a" d="M370,30H520V104" marker-end="url(#ah)"/><text class="al" x="445" y="24" text-anchor="middle">simpan tiket</text>
+    <path class="a" d="M600,154H612V322H372" marker-end="url(#ah)"/><text class="al" x="490" y="316" text-anchor="middle">baca daftar tiket</text>
+    <path class="a" d="M170,322H122" marker-end="url(#ah)"/><text class="al" x="145" y="314" text-anchor="middle">lihat</text>
+  </svg>
+  <figcaption>Semua tiket tampil sama rata. Agen harus membaca satu per satu untuk tahu mana yang mendesak, dan tidak ada yang mengingatkan tiket yang terlalu lama menunggu.</figcaption>
+</figure>
+<figure class="after">
+  <h2>Sesudah<span>FreeScout 1.8.254 + fitur FP</span></h2>
+  <svg viewBox="0 0 620 360" role="img" aria-label="Sistem sesudah: FetchEmails memicu event ke auto triage yang menyimpan prioritas dan tag; scheduler menjalankan pengingat SLA; StatsService menyediakan halaman Insights; tema dan badge dipasang lewat hook.">
+    <defs>
+      <marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0L10,5L0,10z"/></marker>
+      <marker id="ch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hc" d="M0,0L10,5L0,10z"/></marker>
+    </defs>
+    <rect class="n" x="10" y="20" width="110" height="48" rx="4"/><text class="t" x="65" y="41" text-anchor="middle">Email</text><text class="s" x="65" y="57" text-anchor="middle">IMAP pelanggan</text>
+    <rect class="n" x="170" y="14" width="200" height="60" rx="4"/><text class="t" x="270" y="38" text-anchor="middle">FetchEmails</text><text class="s" x="270" y="56" text-anchor="middle">processMessage · CC 84</text>
+    <rect class="new" x="192" y="86" width="100" height="28" rx="3"/><text class="s" x="242" y="104" text-anchor="middle" style="font-size:10px">MessageIdResolver</text>
+    <rect class="new" x="298" y="86" width="90" height="28" rx="3"/><text class="s" x="343" y="104" text-anchor="middle" style="font-size:10px">BounceDetector</text>
+    <path class="ac" d="M242,74V86M343,74V86"/>
+    <path class="n" d="M440,118 a80,12 0 0 1 160,0 v70 a80,12 0 0 1 -160,0z"/><path class="a" d="M440,118 a80,12 0 0 0 160,0"/><text class="t" x="520" y="160" text-anchor="middle">MySQL</text><text class="s" x="520" y="176" text-anchor="middle">+ priority, conversation_tags</text>
+    <rect class="new" x="170" y="132" width="200" height="44" rx="4"/><text class="t" x="270" y="150" text-anchor="middle">ApplyAutoTriage</text><text class="s" x="270" y="166" text-anchor="middle">TriageService · aturan config/fp.php</text>
+    <rect class="new" x="10" y="150" width="110" height="44" rx="4"/><text class="t" x="65" y="170" text-anchor="middle">Scheduler</text><text class="s" x="65" y="185" text-anchor="middle">tiap 15 menit</text>
+    <rect class="new" x="170" y="200" width="200" height="44" rx="4"/><text class="t" x="270" y="218" text-anchor="middle">fp:sla-remind</text><text class="s" x="270" y="234" text-anchor="middle">SlaService · 4 / 8 / 24 / 48 jam</text>
+    <rect class="new" x="440" y="240" width="160" height="44" rx="4"/><text class="t" x="520" y="258" text-anchor="middle">StatsService</text><text class="s" x="520" y="274" text-anchor="middle">KPI, tren, SLA, agen</text>
+    <rect class="new" x="170" y="296" width="200" height="52" rx="4"/><text class="t" x="270" y="316" text-anchor="middle">Web UI + FpServiceProvider</text><text class="s" x="270" y="333" text-anchor="middle">hook: tema, badge, panel, menu</text>
+    <rect class="n" x="10" y="300" width="110" height="44" rx="4"/><text class="t" x="65" y="327" text-anchor="middle">Agen</text>
+    <path class="a" d="M120,44H168" marker-end="url(#bh)"/><text class="al" x="144" y="36" text-anchor="middle">masuk</text>
+    <path class="a" d="M370,30H520V104" marker-end="url(#bh)"/><text class="al" x="445" y="24" text-anchor="middle">simpan tiket</text>
+    <path class="ac" d="M184,74V130" marker-end="url(#ch)"/><text class="alc" x="178" y="104" text-anchor="end">event</text>
+    <path class="ac" d="M370,154H438" marker-end="url(#ch)"/><text class="alc" x="402" y="146" text-anchor="middle">prioritas</text><text class="alc" x="402" y="170" text-anchor="middle">+ tag</text>
+    <path class="ac" d="M120,172H145V222H168" marker-end="url(#ch)"/>
+    <path class="ac" d="M370,222H470V202" marker-end="url(#ch)"/><text class="alc" x="410" y="238" text-anchor="middle">tiket menunggu</text>
+    <path class="ac" d="M170,236H65V298" marker-end="url(#ch)"/><text class="alc" x="70" y="262">email pengingat</text>
+    <path class="ac" d="M560,200V238" marker-end="url(#ch)"/><text class="alc" x="566" y="224">agregasi</text>
+    <path class="ac" d="M440,262H405V318H372" marker-end="url(#ch)"/><text class="alc" x="409" y="300">/insights</text>
+    <path class="a" d="M170,322H122" marker-end="url(#bh)"/><text class="al" x="145" y="314" text-anchor="middle">lihat</text>
+  </svg>
+  <figcaption>Biru = bagian baru. Fitur baru menempel lewat <b>event</b> Laravel dan <b>hook</b> Eventy, sehingga inti FreeScout hampir tidak disentuh (open/closed). FetchEmails menyerahkan sebagian tugasnya ke dua class hasil Extract Class.</figcaption>
+</figure>
+</div>
+
+<div class="panels">
+<section>
+  <h2>Error yang diperbaiki</h2>
+  <ul>
+    <li><b>SSRF bypass:</b> alamat IPv4 pendek seperti <code>127.1</code>, <code>0x7f.1</code>, <code>10.1</code> lolos dari pemeriksaan host. Diperbaiki dengan <code>Helper::normalizeIpv4()</code>. Test SSRF yang gagal di Tugas 3 kini lulus.</li>
+    <li><b>Crash <code>$user</code> null</b> saat membalas email notifikasi (temuan S31 Tugas 3). Hilang setelah upgrade 1.8.254.</li>
+    <li><b>Celah Message-ID:</b> hash notifikasi kini mengikat agen (HMAC), dicek <code>hash_equals</code>, balasan lintas mailbox dicek pesertanya, dan <code>@fwd</code> hanya diterima dari agen aktif.</li>
+    <li>Upgrade 14 rilis (1.8.240 → 1.8.254) di-merge ke kode hasil refactor. Ada 8 konflik di FetchEmails yang di-port ke method hasil ekstraksi.</li>
+  </ul>
+</section>
+<section class="cob">
+  <h2>Fungsi baru</h2>
+  <ul>
+    <li><b>Auto-prioritas dan tag:</b> kata kunci di subjek dan isi email menentukan Urgent/High/Low dan tag (Pembayaran, Pengiriman, Akun, dll). Balasan pelanggan hanya bisa menaikkan prioritas, tidak pernah menurunkan.</li>
+    <li><b>SLA dan pengingat:</b> batas balas per prioritas. Badge "hampir" mulai 75% dan "lewat SLA". <code>fp:sla-remind</code> mengirim email ke agen satu kali per status.</li>
+    <li><b>Dashboard Insights:</b> tiket terbuka, waktu balas pertama, % SLA tercapai, tren 14 hari, prioritas, tag, beban agen.</li>
+    <li><b>Tema modern:</b> navbar, kartu, badge, dan panel tiket baru lewat satu stylesheet dan hook, tanpa mengubah template inti.</li>
+  </ul>
+</section>
+<section>
+  <h2>Bukti</h2>
+  <table>
+    <thead><tr><th>processMessage()</th><th class="r">CC</th><th class="r">baris</th></tr></thead>
+    <tbody>
+      <tr><td>1.8.240 asli</td><td class="r">139</td><td class="r">727</td></tr>
+      <tr><td>Tugas 3 (refactor)</td><td class="r">65</td><td class="r">371</td></tr>
+      <tr><td>1.8.254 upstream asli</td><td class="r">161</td><td class="r">811</td></tr>
+      <tr class="hi"><td>FP (merge + refactor)</td><td class="r">84</td><td class="r">462</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Upstream makin kompleks (139 → 161): hukum Lehman tentang kompleksitas yang terus bertambah. Versi kami tetap sekitar separuhnya.</p>
+  <ul style="margin-top:6px">
+    <li><b>Golden master:</b> keluaran processMessage sama persis dengan 1.8.254 asli.</li>
+    <li><b>Test:</b> 103 test, 405 assertion lulus (Tugas 3: 50 test, 1 gagal). File test 11 → 23.</li>
+    <li><b>Mutation:</b> mutan batas SLA (<code>&lt; 0</code> → <code>&lt;= 0</code>) tertangkap oleh test nilai batas.</li>
+  </ul>
+</section>
+</div>
+
+<footer>
+  <span>Daffa Rafif Hafidzuddin · Luqman Al-Hakim Perkasa · Muhammad Aditya Handrian</span>
+  <span>Sebelum: branch <code>tugas3-refactoring</code> :8000 · Sesudah: branch <code>fp-evolusi</code> :8001 · Laravel 5.5, PHP 8.2, MySQL (environment tetap)</span>
+</footer>
+</main>
+</body>
+</html>
